@@ -6,7 +6,6 @@ import LeanRV32D.MemAddrtype
 import LeanRV32D.PlatformConfig
 import LeanRV32D.TypesExt
 import LeanRV32D.Types
-import LeanRV32D.VmemTypes
 import LeanRV32D.SysRegs
 import LeanRV32D.SysControl
 import LeanRV32D.Mem
@@ -33,6 +32,8 @@ open zvk_vaesem_funct6
 open zvk_vaesef_funct6
 open zvk_vaesdm_funct6
 open zvk_vaesdf_funct6
+open zvabd_vwabda_func6
+open zvabd_vabd_func6
 open zicondop
 open xRET_type
 open wxfunct6
@@ -72,6 +73,7 @@ open vfnunary0
 open vextfunct6
 open vector_support
 open uop
+open stateen_bit
 open sopw
 open sop
 open seed_opst
@@ -102,6 +104,7 @@ open mvvmafunct6
 open mvvfunct6
 open mmfunct6
 open misaligned_fault
+open mem_payload
 open maskfunct3
 open landing_pad_expectation
 open iop
@@ -160,6 +163,7 @@ open cfregidx
 open cbop_zicbop
 open cbop_zicbom
 open cbie
+open cacheop
 open bropw_zbb
 open brop_zbs
 open brop_zbkb
@@ -167,9 +171,11 @@ open brop_zbb
 open breakpoint_cause
 open bop
 open biop_zbs
+open biop
 open barrier_kind
 open amoop
 open agtype
+open XenvcfgCbieReservedBehavior
 open WaitReason
 open VectorHalf
 open TrapVectorMode
@@ -181,7 +187,9 @@ open SWCheckCodes
 open SATPMode
 open Reservability
 open Register
+open RV32ZdinxOddRegisterReservedBehavior
 open Privilege
+open PmpWriteOnlyReservedBehavior
 open PmpAddrMatchType
 open PTW_Error
 open PTE_Check
@@ -190,6 +198,7 @@ open InterruptType
 open ISA_Format
 open HartState
 open FetchResult
+open FcsrRmReservedBehavior
 open Ext_DataAddr_Check
 open ExtStatus
 open ExecutionResult
@@ -197,6 +206,7 @@ open ExceptionType
 open CSRAccessType
 open AtomicSupport
 open Architecture
+open AmocasOddRegisterReservedBehavior
 
 /-- Type quantifiers: pte_size : Nat, pte_size ≥ 0, pte_size ∈ {4, 8} -/
 def write_pte (paddr : physaddr) (pte_size : Nat) (pte : (BitVec (pte_size * 8))) : SailM (Result Bool ExceptionType) := do
@@ -206,14 +216,14 @@ def write_pte (paddr : physaddr) (pte_size : Nat) (pte : (BitVec (pte_size * 8))
 def read_pte (paddr : physaddr) (pte_size : Nat) : SailM (Result (BitVec (8 * pte_size)) ExceptionType) := do
   (mem_read_priv (Load Data) Supervisor paddr pte_size false false false)
 
-/-- Type quantifiers: k_ex623807_ : Bool, level : Nat, k_ex623805_ : Bool, k_ex623804_ : Bool, sv_width
+/-- Type quantifiers: k_ex658678_ : Bool, level : Nat, k_ex658676_ : Bool, k_ex658675_ : Bool, sv_width
   : Nat, is_sv_mode(sv_width), 0 ≤ level ∧
   level ≤
   (if ( sv_width = 32  : Bool) then 1 else (if ( sv_width = 39  : Bool) then 2 else (if ( sv_width =
   48  : Bool) then 3 else 4))) -/
-def pt_walk (sv_width : Nat) (vpn : (BitVec (sv_width - 12))) (ac : (MemoryAccessType Unit)) (priv : Privilege) (mxr : Bool) (do_sum : Bool) (pt_base : (BitVec (if ( sv_width
+def pt_walk (sv_width : Nat) (vpn : (BitVec (sv_width - 12))) (access : (MemoryAccessType mem_payload)) (priv : Privilege) (mxr : Bool) (do_sum : Bool) (pt_base : (BitVec (if ( sv_width
   = 32  : Bool) then 22 else 44))) (level : Nat) (global : Bool) (ext_ptw : Unit) : SailM (Result ((PTW_Output sv_width) × Unit) (PTW_Error × Unit)) := SailME.run do
-  let _ : Unit := (ptw_start_callback (zero_extend (m := 64) vpn) ac (priv, ()))
+  let _ : Unit := (ptw_start_callback (zero_extend (m := 64) vpn) access (priv, ()))
   let vpn_i_size :=
     if ((sv_width == 32) : Bool)
     then 10
@@ -249,7 +259,7 @@ def pt_walk (sv_width : Nat) (vpn : (BitVec (sv_width - 12))) (ac : (MemoryAcces
           then
             (do
               if ((level >b 0) : Bool)
-              then (pt_walk sv_width vpn ac priv mxr do_sum ppn (level -i 1) global ext_ptw)
+              then (pt_walk sv_width vpn access priv mxr do_sum ppn (level -i 1) global ext_ptw)
               else
                 (let _ : Unit :=
                   (ptw_fail_callback (PTW_Invalid_PTE ()) level (bits_of_physaddr pte_addr))
@@ -269,7 +279,7 @@ def pt_walk (sv_width : Nat) (vpn : (BitVec (sv_width - 12))) (ac : (MemoryAcces
                       (Err ((PTW_Misaligned ()), ext_ptw)) : (Result ((PTW_Output sv_width) × Unit) (PTW_Error × Unit)))
                   else (pure ()))
               else (pure ())
-              match (← (check_PTE_permission ac priv mxr do_sum pte_flags pte_ext ext_ptw)) with
+              match (← (check_PTE_permission access priv mxr do_sum pte_flags pte_ext ext_ptw)) with
               | .PTE_Check_Failure (ext_ptw, pte_failure) =>
                 (let _ : Unit :=
                   (ptw_fail_callback (ext_get_ptw_error pte_failure) level
@@ -290,7 +300,7 @@ def pt_walk (sv_width : Nat) (vpn : (BitVec (sv_width - 12))) (ac : (MemoryAcces
                        pteAddr := pte_addr
                        level := level
                        global := global }, ext_ptw)))))))
-termination_by let (_, _, _, _, _, _, _, level, _, _) := (sv_width, vpn, ac, priv, mxr, do_sum, pt_base, level, global, ext_ptw); (level).toNat
+termination_by let (_, _, _, _, _, _, _, level, _, _) := (sv_width, vpn, access, priv, mxr, do_sum, pt_base, level, global, ext_ptw); (level).toNat
 
 /-- Type quantifiers: k_n : Nat, k_n ≥ 0, k_n ∈ {32, 64} -/
 def satp_to_asid (satp_val : (BitVec k_n)) : (BitVec (if ( k_n = 32  : Bool) then 9 else 16)) :=
@@ -324,9 +334,9 @@ def translationMode (priv : Privilege) : SailM SATPMode := do
       | .some m => (pure m)
       | none => (internal_error "sys/vmem.sail" 211 "invalid translation mode in satp"))
 
-/-- Type quantifiers: tlb_index : Nat, k_ex623860_ : Bool, k_ex623859_ : Bool, sv_width : Nat, is_sv_mode(sv_width), 0
+/-- Type quantifiers: tlb_index : Nat, k_ex658731_ : Bool, k_ex658730_ : Bool, sv_width : Nat, is_sv_mode(sv_width), 0
   ≤ tlb_index ∧ tlb_index ≤ (2 ^ 6 - 1) -/
-def translate_TLB_hit (sv_width : Nat) (_asid : (BitVec (if ( 32 = 32  : Bool) then 9 else 16))) (vpn : (BitVec (sv_width - 12))) (ac : (MemoryAccessType Unit)) (priv : Privilege) (mxr : Bool) (do_sum : Bool) (ext_ptw : Unit) (tlb_index : Nat) (ent : TLB_Entry) : SailM (Result ((BitVec (if ( sv_width
+def translate_TLB_hit (sv_width : Nat) (_asid : (BitVec (if ( 32 = 32  : Bool) then 9 else 16))) (vpn : (BitVec (sv_width - 12))) (access : (MemoryAccessType mem_payload)) (priv : Privilege) (mxr : Bool) (do_sum : Bool) (ext_ptw : Unit) (tlb_index : Nat) (ent : TLB_Entry) : SailM (Result ((BitVec (if ( sv_width
   = 32  : Bool) then 22 else 44)) × Unit) (PTW_Error × Unit)) := do
   let pte_size :=
     if ((sv_width == 32) : Bool)
@@ -335,13 +345,13 @@ def translate_TLB_hit (sv_width : Nat) (_asid : (BitVec (if ( 32 = 32  : Bool) t
   let pte := (tlb_get_pte pte_size ent)
   let ext_pte := (ext_bits_of_PTE pte)
   let pte_flags := (Mk_PTE_Flags (Sail.BitVec.extractLsb pte 7 0))
-  let pte_check ← do (check_PTE_permission ac priv mxr do_sum pte_flags ext_pte ext_ptw)
+  let pte_check ← do (check_PTE_permission access priv mxr do_sum pte_flags ext_pte ext_ptw)
   match pte_check with
   | .PTE_Check_Failure (ext_ptw, pte_failure) =>
     (pure (Err ((ext_get_ptw_error pte_failure), ext_ptw)))
   | .PTE_Check_Success ext_ptw =>
     (do
-      match (update_PTE_Bits pte ac) with
+      match (update_PTE_Bits pte access) with
       | none => (pure (Ok ((tlb_get_ppn sv_width ent vpn), ext_ptw)))
       | .some pte' =>
         (do
@@ -355,9 +365,9 @@ def translate_TLB_hit (sv_width : Nat) (_asid : (BitVec (if ( 32 = 32  : Bool) t
               | .Err _ => (internal_error "sys/vmem.sail" 262 "invalid physical address in TLB")
               (pure (Ok ((tlb_get_ppn sv_width ent vpn), ext_ptw))))))
 
-/-- Type quantifiers: k_ex623881_ : Bool, k_ex623880_ : Bool, sv_width : Nat, is_sv_mode(sv_width) -/
+/-- Type quantifiers: k_ex658752_ : Bool, k_ex658751_ : Bool, sv_width : Nat, is_sv_mode(sv_width) -/
 def translate_TLB_miss (sv_width : Nat) (asid : (BitVec (if ( 32 = 32  : Bool) then 9 else 16))) (base_ppn : (BitVec (if ( sv_width
-  = 32  : Bool) then 22 else 44))) (vpn : (BitVec (sv_width - 12))) (ac : (MemoryAccessType Unit)) (priv : Privilege) (mxr : Bool) (do_sum : Bool) (ext_ptw : Unit) : SailM (Result ((BitVec (if ( sv_width
+  = 32  : Bool) then 22 else 44))) (vpn : (BitVec (sv_width - 12))) (access : (MemoryAccessType mem_payload)) (priv : Privilege) (mxr : Bool) (do_sum : Bool) (ext_ptw : Unit) : SailM (Result ((BitVec (if ( sv_width
   = 32  : Bool) then 22 else 44)) × Unit) (PTW_Error × Unit)) := do
   let initial_level :=
     if ((sv_width == 32) : Bool)
@@ -374,13 +384,13 @@ def translate_TLB_miss (sv_width : Nat) (asid : (BitVec (if ( 32 = 32  : Bool) t
     then 4
     else 8
   let ptw_result ← do
-    (pt_walk sv_width vpn ac priv mxr do_sum base_ppn initial_level false ext_ptw)
+    (pt_walk sv_width vpn access priv mxr do_sum base_ppn initial_level false ext_ptw)
   match ptw_result with
   | .Err (f, ext_ptw) => (pure (Err (f, ext_ptw)))
   | .Ok ({ ppn := ppn, pte := pte, pteAddr := pteAddr, level := level, global := global }, ext_ptw) =>
     (do
       let ext_pte := (ext_bits_of_PTE pte)
-      match (update_PTE_Bits pte ac) with
+      match (update_PTE_Bits pte access) with
       | none =>
         (do
           (add_to_TLB sv_width asid vpn ppn pte pteAddr level global)
@@ -434,21 +444,22 @@ def satp_mode_width_backwards_matches (arg_ : Nat) : Bool :=
   | 57 => true
   | _ => false
 
-/-- Type quantifiers: k_ex623917_ : Bool, k_ex623916_ : Bool, sv_width : Nat, is_sv_mode(sv_width) -/
+/-- Type quantifiers: k_ex658788_ : Bool, k_ex658787_ : Bool, sv_width : Nat, is_sv_mode(sv_width) -/
 def translate (sv_width : Nat) (asid : (BitVec (if ( 32 = 32  : Bool) then 9 else 16))) (base_ppn : (BitVec (if ( sv_width
-  = 32  : Bool) then 22 else 44))) (vpn : (BitVec (sv_width - 12))) (ac : (MemoryAccessType Unit)) (priv : Privilege) (mxr : Bool) (do_sum : Bool) (ext_ptw : Unit) : SailM (Result ((BitVec (if ( sv_width
+  = 32  : Bool) then 22 else 44))) (vpn : (BitVec (sv_width - 12))) (access : (MemoryAccessType mem_payload)) (priv : Privilege) (mxr : Bool) (do_sum : Bool) (ext_ptw : Unit) : SailM (Result ((BitVec (if ( sv_width
   = 32  : Bool) then 22 else 44)) × Unit) (PTW_Error × Unit)) := do
   match (← (lookup_TLB sv_width asid vpn)) with
-  | .some (index, ent) => (translate_TLB_hit sv_width asid vpn ac priv mxr do_sum ext_ptw index ent)
-  | none => (translate_TLB_miss sv_width asid base_ppn vpn ac priv mxr do_sum ext_ptw)
+  | .some (index, ent) =>
+    (translate_TLB_hit sv_width asid vpn access priv mxr do_sum ext_ptw index ent)
+  | none => (translate_TLB_miss sv_width asid base_ppn vpn access priv mxr do_sum ext_ptw)
 
 /-- Type quantifiers: sv_width : Nat, is_sv_mode(sv_width) -/
 def get_satp (sv_width : Nat) : SailM (BitVec (if ( sv_width = 32  : Bool) then 32 else 64)) := do
   assert ((sv_width == 32) || (xlen == 64)) "sys/vmem.sail:358.30-358.31"
   (pure (Sail.BitVec.extractLsb (← readReg satp) 31 0))
 
-def translateAddr (vAddr : virtaddr) (ac : (MemoryAccessType Unit)) : SailM (Result (physaddr × Unit) (ExceptionType × Unit)) := do
-  let effPriv ← do (effectivePrivilege ac (← readReg mstatus) (← readReg cur_privilege))
+def translateAddr (vAddr : virtaddr) (access : (MemoryAccessType mem_payload)) : SailM (Result (physaddr × Unit) (ExceptionType × Unit)) := do
+  let effPriv ← do (effectivePrivilege access (← readReg mstatus) (← readReg cur_privilege))
   let mode ← do (translationMode effPriv)
   if ((mode == Bare) : Bool)
   then (pure (Ok ((Physaddr (zero_extend (m := 34) (bits_of_virtaddr vAddr))), init_ext_ptw)))
@@ -459,7 +470,7 @@ def translateAddr (vAddr : virtaddr) (ac : (MemoryAccessType Unit)) : SailM (Res
       assert ((sv_width == 32) || (xlen == 64)) "sys/vmem.sail:385.36-385.37"
       let svAddr := (Sail.BitVec.extractLsb (bits_of_virtaddr vAddr) (sv_width -i 1) 0)
       if (((bits_of_virtaddr vAddr) != (sign_extend (m := 32) svAddr)) : Bool)
-      then (pure (Err ((translationException ac (PTW_Invalid_Addr ())), init_ext_ptw)))
+      then (pure (Err ((translationException access (PTW_Invalid_Addr ())), init_ext_ptw)))
       else
         (do
           let mxr ← do (pure ((_get_Mstatus_MXR (← readReg mstatus)) == 1#1))
@@ -468,14 +479,14 @@ def translateAddr (vAddr : virtaddr) (ac : (MemoryAccessType Unit)) : SailM (Res
           let base_ppn := (satp_to_ppn satp_sxlen)
           let res ← do
             (translate sv_width (zero_extend (m := 9) asid) base_ppn
-              (Sail.BitVec.extractLsb svAddr (sv_width -i 1) pagesize_bits) ac effPriv mxr do_sum
-              init_ext_ptw)
+              (Sail.BitVec.extractLsb svAddr (sv_width -i 1) pagesize_bits) access effPriv mxr
+              do_sum init_ext_ptw)
           match res with
           | .Ok (ppn, ext_ptw) =>
             (let paddr :=
               (ppn ++ (Sail.BitVec.extractLsb (bits_of_virtaddr vAddr) (pagesize_bits -i 1) 0))
             (pure (Ok ((Physaddr (zero_extend (m := 34) paddr)), ext_ptw))))
-          | .Err (f, ext_ptw) => (pure (Err ((translationException ac f), ext_ptw)))))
+          | .Err (f, ext_ptw) => (pure (Err ((translationException access f), ext_ptw)))))
 
 def reset_vmem (_ : Unit) : SailM Unit := do
   (reset_TLB ())

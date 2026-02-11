@@ -19,6 +19,8 @@ open zvk_vaesem_funct6
 open zvk_vaesef_funct6
 open zvk_vaesdm_funct6
 open zvk_vaesdf_funct6
+open zvabd_vwabda_func6
+open zvabd_vabd_func6
 open zicondop
 open xRET_type
 open wxfunct6
@@ -58,6 +60,7 @@ open vfnunary0
 open vextfunct6
 open vector_support
 open uop
+open stateen_bit
 open sopw
 open sop
 open seed_opst
@@ -88,6 +91,7 @@ open mvvmafunct6
 open mvvfunct6
 open mmfunct6
 open misaligned_fault
+open mem_payload
 open maskfunct3
 open landing_pad_expectation
 open iop
@@ -146,6 +150,7 @@ open cfregidx
 open cbop_zicbop
 open cbop_zicbom
 open cbie
+open cacheop
 open bropw_zbb
 open brop_zbs
 open brop_zbkb
@@ -153,9 +158,11 @@ open brop_zbb
 open breakpoint_cause
 open bop
 open biop_zbs
+open biop
 open barrier_kind
 open amoop
 open agtype
+open XenvcfgCbieReservedBehavior
 open WaitReason
 open VectorHalf
 open TrapVectorMode
@@ -167,7 +174,9 @@ open SWCheckCodes
 open SATPMode
 open Reservability
 open Register
+open RV32ZdinxOddRegisterReservedBehavior
 open Privilege
+open PmpWriteOnlyReservedBehavior
 open PmpAddrMatchType
 open PTW_Error
 open PTE_Check
@@ -176,6 +185,7 @@ open InterruptType
 open ISA_Format
 open HartState
 open FetchResult
+open FcsrRmReservedBehavior
 open Ext_DataAddr_Check
 open ExtStatus
 open ExecutionResult
@@ -183,6 +193,7 @@ open ExceptionType
 open CSRAccessType
 open AtomicSupport
 open Architecture
+open AmocasOddRegisterReservedBehavior
 
 def not_bit (b : (BitVec 1)) : (BitVec 1) :=
   if ((b == 1#1) : Bool)
@@ -239,7 +250,7 @@ def ones {n : _} : (BitVec n) :=
 def trunc {m : _} (v : (BitVec k_n)) : (BitVec m) :=
   (Sail.BitVec.truncate v m)
 
-/-- Type quantifiers: k_ex646733_ : Bool -/
+/-- Type quantifiers: k_ex776454_ : Bool -/
 def bool_bit_forwards (arg_ : Bool) : (BitVec 1) :=
   match arg_ with
   | true => 1#1
@@ -250,7 +261,7 @@ def bool_bit_backwards (arg_ : (BitVec 1)) : Bool :=
   | 1 => true
   | _ => false
 
-/-- Type quantifiers: k_ex646734_ : Bool -/
+/-- Type quantifiers: k_ex776455_ : Bool -/
 def bool_bit_forwards_matches (arg_ : Bool) : Bool :=
   match arg_ with
   | true => true
@@ -262,30 +273,7 @@ def bool_bit_backwards_matches (arg_ : (BitVec 1)) : Bool :=
   | 0 => true
   | _ => false
 
-/-- Type quantifiers: k_ex646735_ : Bool -/
-def bool_bits_forwards (arg_ : Bool) : (BitVec 1) :=
-  match arg_ with
-  | true => 1#1
-  | false => 0#1
-
-def bool_bits_backwards (arg_ : (BitVec 1)) : Bool :=
-  match arg_ with
-  | 1 => true
-  | _ => false
-
-/-- Type quantifiers: k_ex646736_ : Bool -/
-def bool_bits_forwards_matches (arg_ : Bool) : Bool :=
-  match arg_ with
-  | true => true
-  | false => true
-
-def bool_bits_backwards_matches (arg_ : (BitVec 1)) : Bool :=
-  match arg_ with
-  | 1 => true
-  | 0 => true
-  | _ => false
-
-/-- Type quantifiers: k_ex646737_ : Bool -/
+/-- Type quantifiers: k_ex776456_ : Bool -/
 def bool_int_forwards (arg_ : Bool) : Int :=
   match arg_ with
   | false => 0
@@ -297,7 +285,7 @@ def bool_int_backwards (arg_ : Nat) : Bool :=
   | 0 => false
   | _ => true
 
-/-- Type quantifiers: k_ex646741_ : Bool -/
+/-- Type quantifiers: k_ex776460_ : Bool -/
 def bool_int_forwards_matches (arg_ : Bool) : Bool :=
   match arg_ with
   | false => true
@@ -310,25 +298,12 @@ def bool_int_backwards_matches (arg_ : Nat) : Bool :=
   | 1 => true
   | _ => false
 
-/-- Type quantifiers: k_ex646743_ : Bool -/
+/-- Type quantifiers: k_ex776462_ : Bool -/
 def bool_to_bit (x : Bool) : (BitVec 1) :=
   (bool_bit_forwards x)
 
 def bit_to_bool (x : (BitVec 1)) : Bool :=
   (bool_bit_backwards x)
-
-/-- Type quantifiers: k_ex646745_ : Bool -/
-def bool_to_bits (x : Bool) : (BitVec 1) :=
-  (bool_bits_forwards x)
-
-def bits_to_bool (x : (BitVec 1)) : Bool :=
-  (bool_bits_backwards x)
-
-def bit_to_bits (x : (BitVec 1)) : (BitVec 1) :=
-  (bool_bits_forwards (bit_to_bool x))
-
-def bits_to_bit (x : (BitVec 1)) : (BitVec 1) :=
-  (bool_to_bit (bits_to_bool x))
 
 /-- Type quantifiers: l : Nat, l ≥ 0, n : Nat, l ≥ 0 ∧ 0 ≤ n ∧ n < (2 ^ l) -/
 def to_bits {l : _} (n : Nat) : (BitVec l) :=
@@ -410,7 +385,7 @@ def zopz0zIzJ_u (x : (BitVec k_n)) (y : (BitVec k_n)) : Bool :=
 def zopz0zKzJ_u (x : (BitVec k_n)) (y : (BitVec k_n)) : Bool :=
   ((BitVec.toNatInt x) ≥b (BitVec.toNatInt y))
 
-/-- Type quantifiers: k_ex646825_ : Bool, k_ex646824_ : Bool -/
+/-- Type quantifiers: k_ex776536_ : Bool, k_ex776535_ : Bool -/
 def zopz0zJzJzK (x : Bool) (y : Bool) : Bool :=
   ((not x) || y)
 

@@ -1,4 +1,4 @@
-import LeanRV32D.Sail.Sail
+import Sail
 import LeanRV32D.Defs
 
 namespace Sail

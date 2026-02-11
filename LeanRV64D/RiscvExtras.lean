@@ -6,7 +6,7 @@
 --   SPDX-License-Identifier: BSD-2-Clause
 -- =======================================================================================
 
-import LeanRV64D.Sail.Sail
+import Sail.Sail
 import LeanRV64D.Defs
 
 open Sail
@@ -112,6 +112,6 @@ axiom riscv_f64roundToInt : BitVec 3 → BitVec 64 → Bool → (BitVec 5 × Bit
 
 -- Termination of currentlyEnabled
 instance : SizeOf extension where
-  sizeOf := extension.toCtorIdx
+  sizeOf := extension.ctorIdx
 
 macro_rules | `(tactic| decreasing_trivial) => `(tactic| decide)

@@ -1,6 +1,4 @@
-import LeanRV32D.Sail.Sail
-import LeanRV32D.Sail.BitVec
-
+import Sail
 open PreSail
 
 set_option maxHeartbeats 1_000_000_000
@@ -85,8 +83,25 @@ abbrev mem_access_width := Nat
 inductive exception where
   | Error_not_implemented (_ : String)
   | Error_internal_error (_ : Unit)
+  | Error_reserved_behavior (_ : String)
   deriving Inhabited, BEq, Repr
   open exception
+
+inductive amoop where | AMOSWAP | AMOADD | AMOXOR | AMOAND | AMOOR | AMOMIN | AMOMAX | AMOMINU | AMOMAXU | AMOCAS
+  deriving BEq, Inhabited, Repr
+  open amoop
+
+inductive cbop_zicbom where | CBO_CLEAN | CBO_FLUSH | CBO_INVAL
+  deriving BEq, Inhabited, Repr
+  open cbop_zicbom
+
+inductive cbop_zicbop where | PREFETCH_I | PREFETCH_R | PREFETCH_W
+  deriving BEq, Inhabited, Repr
+  open cbop_zicbop
+
+inductive biop where | BEQI | BNEI
+  deriving BEq, Inhabited, Repr
+  open biop
 
 abbrev xlen : Int := 32
 
@@ -155,7 +170,27 @@ abbrev RVFI_DII_Execution_Packet_V1 := (BitVec 704)
 
 abbrev RVFI_DII_Execution_PacketV2 := (BitVec 512)
 
-inductive extension where | Ext_M | Ext_A | Ext_F | Ext_D | Ext_B | Ext_V | Ext_S | Ext_U | Ext_H | Ext_Zic64b | Ext_Zicbom | Ext_Zicbop | Ext_Zicboz | Ext_Zicfilp | Ext_Zicntr | Ext_Zicond | Ext_Zicsr | Ext_Zifencei | Ext_Zihintntl | Ext_Zihintpause | Ext_Zihpm | Ext_Zimop | Ext_Zmmul | Ext_Zaamo | Ext_Zabha | Ext_Zacas | Ext_Zalrsc | Ext_Zawrs | Ext_Za64rs | Ext_Za128rs | Ext_Zfa | Ext_Zfbfmin | Ext_Zfh | Ext_Zfhmin | Ext_Zfinx | Ext_Zdinx | Ext_Zca | Ext_Zcb | Ext_Zcd | Ext_Zcf | Ext_Zcmop | Ext_C | Ext_Zba | Ext_Zbb | Ext_Zbc | Ext_Zbkb | Ext_Zbkc | Ext_Zbkx | Ext_Zbs | Ext_Zknd | Ext_Zkne | Ext_Zknh | Ext_Zkr | Ext_Zksed | Ext_Zksh | Ext_Zkt | Ext_Zhinx | Ext_Zhinxmin | Ext_Zvl32b | Ext_Zvl64b | Ext_Zvl128b | Ext_Zvl256b | Ext_Zvl512b | Ext_Zvl1024b | Ext_Zve32f | Ext_Zve32x | Ext_Zve64d | Ext_Zve64f | Ext_Zve64x | Ext_Zvfbfmin | Ext_Zvfbfwma | Ext_Zvfh | Ext_Zvfhmin | Ext_Zvbb | Ext_Zvbc | Ext_Zvkb | Ext_Zvkg | Ext_Zvkned | Ext_Zvknha | Ext_Zvknhb | Ext_Zvksed | Ext_Zvksh | Ext_Zvkt | Ext_Zvkn | Ext_Zvknc | Ext_Zvkng | Ext_Zvks | Ext_Zvksc | Ext_Zvksg | Ext_Sscofpmf | Ext_Sstc | Ext_Sstvala | Ext_Sstvecd | Ext_Ssu64xl | Ext_Svbare | Ext_Sv32 | Ext_Sv39 | Ext_Sv48 | Ext_Sv57 | Ext_Svinval | Ext_Svnapot | Ext_Svpbmt | Ext_Svrsw60t59b | Ext_Smcntrpmf
+inductive AmocasOddRegisterReservedBehavior where | AMOCAS_Fatal | AMOCAS_Illegal
+  deriving BEq, Inhabited, Repr
+  open AmocasOddRegisterReservedBehavior
+
+inductive FcsrRmReservedBehavior where | Fcsr_RM_Fatal | Fcsr_RM_Illegal
+  deriving BEq, Inhabited, Repr
+  open FcsrRmReservedBehavior
+
+inductive PmpWriteOnlyReservedBehavior where | PMP_Fatal | PMP_ClearPermissions
+  deriving BEq, Inhabited, Repr
+  open PmpWriteOnlyReservedBehavior
+
+inductive XenvcfgCbieReservedBehavior where | Xenvcfg_Fatal | Xenvcfg_ClearPermissions
+  deriving BEq, Inhabited, Repr
+  open XenvcfgCbieReservedBehavior
+
+inductive RV32ZdinxOddRegisterReservedBehavior where | Zdinx_Fatal | Zdinx_Illegal
+  deriving BEq, Inhabited, Repr
+  open RV32ZdinxOddRegisterReservedBehavior
+
+inductive extension where | Ext_M | Ext_A | Ext_F | Ext_D | Ext_B | Ext_V | Ext_S | Ext_U | Ext_H | Ext_Zibi | Ext_Zic64b | Ext_Zicbom | Ext_Zicbop | Ext_Zicboz | Ext_Zicfilp | Ext_Zicntr | Ext_Zicond | Ext_Zicsr | Ext_Zifencei | Ext_Zihintntl | Ext_Zihintpause | Ext_Zihpm | Ext_Zimop | Ext_Zmmul | Ext_Zaamo | Ext_Zabha | Ext_Zacas | Ext_Zalrsc | Ext_Zawrs | Ext_Za64rs | Ext_Za128rs | Ext_Zfa | Ext_Zfbfmin | Ext_Zfh | Ext_Zfhmin | Ext_Zfinx | Ext_Zdinx | Ext_Zca | Ext_Zcb | Ext_Zcd | Ext_Zcf | Ext_Zcmop | Ext_C | Ext_Zba | Ext_Zbb | Ext_Zbc | Ext_Zbkb | Ext_Zbkc | Ext_Zbkx | Ext_Zbs | Ext_Zknd | Ext_Zkne | Ext_Zknh | Ext_Zkr | Ext_Zksed | Ext_Zksh | Ext_Zkt | Ext_Zhinx | Ext_Zhinxmin | Ext_Zvl32b | Ext_Zvl64b | Ext_Zvl128b | Ext_Zvl256b | Ext_Zvl512b | Ext_Zvl1024b | Ext_Zve32f | Ext_Zve32x | Ext_Zve64d | Ext_Zve64f | Ext_Zve64x | Ext_Zvabd | Ext_Zvfbfmin | Ext_Zvfbfwma | Ext_Zvfh | Ext_Zvfhmin | Ext_Zvbb | Ext_Zvbc | Ext_Zvkb | Ext_Zvkg | Ext_Zvkned | Ext_Zvknha | Ext_Zvknhb | Ext_Zvksed | Ext_Zvksh | Ext_Zvkt | Ext_Zvkn | Ext_Zvknc | Ext_Zvkng | Ext_Zvks | Ext_Zvksc | Ext_Zvksg | Ext_Sscofpmf | Ext_Ssstateen | Ext_Sstc | Ext_Sstvala | Ext_Sstvecd | Ext_Ssu64xl | Ext_Svbare | Ext_Sv32 | Ext_Sv39 | Ext_Sv48 | Ext_Sv57 | Ext_Svinval | Ext_Svnapot | Ext_Svpbmt | Ext_Svrsw60t59b | Ext_Smcntrpmf | Ext_Smstateen | Ext_Ssqosid
   deriving BEq, Inhabited, Repr
   open extension
 
@@ -213,16 +248,56 @@ abbrev Seccfg := (BitVec 64)
 
 abbrev SEnvcfg := (BitVec 32)
 
+abbrev Hstateen0 := (BitVec 64)
+
+abbrev Hstateen1 := (BitVec 64)
+
+abbrev Hstateen2 := (BitVec 64)
+
+abbrev Hstateen3 := (BitVec 64)
+
+abbrev Mstateen0 := (BitVec 64)
+
+abbrev Mstateen1 := (BitVec 64)
+
+abbrev Mstateen2 := (BitVec 64)
+
+abbrev Mstateen3 := (BitVec 64)
+
+abbrev Sstateen0 := (BitVec 32)
+
+abbrev Sstateen1 := (BitVec 32)
+
+abbrev Sstateen2 := (BitVec 32)
+
+abbrev Sstateen3 := (BitVec 32)
+
+inductive stateen_bit where | STATEEN_FCSR | STATEEN_SRMCFG | STATEEN_ENVCFG | STATEEN_SE
+  deriving BEq, Inhabited, Repr
+  open stateen_bit
+
+inductive mem_payload where | Data
+  deriving BEq, Inhabited, Repr
+  open mem_payload
+
+inductive cacheop where
+  | CB_manage (_ : cbop_zicbom)
+  | CB_zero (_ : Unit)
+  | CB_prefetch (_ : cbop_zicbop)
+  deriving Inhabited, BEq, Repr
+  open cacheop
+
 /-- Type quantifiers: k_a : Type -/
 inductive MemoryAccessType (k_a : Type) where
   | Load (_ : k_a)
   | Store (_ : k_a)
-  | LoadStore (_ : (k_a × k_a))
+  | LoadReserved (_ : k_a)
+  | StoreConditional (_ : k_a)
+  | Atomic (_ : (amoop × k_a × k_a))
   | InstructionFetch (_ : Unit)
+  | CacheAccess (_ : cacheop)
   deriving Inhabited, BEq, Repr
   open MemoryAccessType
-
-abbrev ext_access_type := Unit
 
 inductive AtomicSupport where | AMONone | AMOSwap | AMOLogical | AMOArithmetic | AMOCASW | AMOCASD | AMOCASQ
   deriving BEq, Inhabited, Repr
@@ -243,7 +318,7 @@ inductive ExceptionType where
   | E_SAMO_Access_Fault (_ : Unit)
   | E_U_EnvCall (_ : Unit)
   | E_S_EnvCall (_ : Unit)
-  | E_Reserved_10 (_ : Unit)
+  | E_VS_EnvCall (_ : Unit)
   | E_M_EnvCall (_ : Unit)
   | E_Fetch_Page_Fault (_ : Unit)
   | E_Load_Page_Fault (_ : Unit)
@@ -252,21 +327,18 @@ inductive ExceptionType where
   | E_Reserved_16 (_ : Unit)
   | E_Reserved_17 (_ : Unit)
   | E_Software_Check (_ : Unit)
+  | E_Reserved_19 (_ : Unit)
+  | E_Fetch_GPage_Fault (_ : Unit)
+  | E_Load_GPage_Fault (_ : Unit)
+  | E_Virtual_Instr (_ : Unit)
+  | E_SAMO_GPage_Fault (_ : Unit)
   | E_Extension (_ : ext_exc_type)
   deriving Inhabited, BEq, Repr
   open ExceptionType
 
-inductive amoop where | AMOSWAP | AMOADD | AMOXOR | AMOAND | AMOOR | AMOMIN | AMOMAX | AMOMINU | AMOMAXU | AMOCAS
-  deriving BEq, Inhabited, Repr
-  open amoop
-
 inductive bop where | BEQ | BNE | BLT | BGE | BLTU | BGEU
   deriving BEq, Inhabited, Repr
   open bop
-
-inductive cbop_zicbom where | CBO_CLEAN | CBO_FLUSH | CBO_INVAL
-  deriving BEq, Inhabited, Repr
-  open cbop_zicbom
 
 inductive fregidx where
   | Fregidx (_ : (BitVec 5))
@@ -500,10 +572,6 @@ inductive nxfunct6 where | NX_VNCLIPU | NX_VNCLIP
   deriving BEq, Inhabited, Repr
   open nxfunct6
 
-inductive cbop_zicbop where | PREFETCH_I | PREFETCH_R | PREFETCH_W
-  deriving BEq, Inhabited, Repr
-  open cbop_zicbop
-
 inductive rfvvfunct6 where | FVV_VFREDOSUM | FVV_VFREDUSUM | FVV_VFREDMAX | FVV_VFREDMIN
   deriving BEq, Inhabited, Repr
   open rfvvfunct6
@@ -539,6 +607,10 @@ inductive sopw where | SLLIW | SRLIW | SRAIW
 inductive uop where | LUI | AUIPC
   deriving BEq, Inhabited, Repr
   open uop
+
+inductive zvabd_vabd_func6 where | VV_VABD | VV_VABDU
+  deriving BEq, Inhabited, Repr
+  open zvabd_vabd_func6
 
 inductive zvk_vaesdf_funct6 where | ZVK_VAESDF_VV | ZVK_VAESDF_VS
   deriving BEq, Inhabited, Repr
@@ -635,6 +707,10 @@ inductive vvmfunct6 where | VVM_VMADC | VVM_VMSBC
 inductive vvfunct6 where | VV_VADD | VV_VSUB | VV_VMINU | VV_VMIN | VV_VMAXU | VV_VMAX | VV_VAND | VV_VOR | VV_VXOR | VV_VRGATHER | VV_VRGATHEREI16 | VV_VSADDU | VV_VSADD | VV_VSSUBU | VV_VSSUB | VV_VSLL | VV_VSMUL | VV_VSRL | VV_VSRA | VV_VSSRL | VV_VSSRA
   deriving BEq, Inhabited, Repr
   open vvfunct6
+
+inductive zvabd_vwabda_func6 where | VV_VWABDA | VV_VWABDAU
+  deriving BEq, Inhabited, Repr
+  open zvabd_vwabda_func6
 
 inductive vxcmpfunct6 where | VXCMP_VMSEQ | VXCMP_VMSNE | VXCMP_VMSLTU | VXCMP_VMSLT | VXCMP_VMSLEU | VXCMP_VMSLE | VXCMP_VMSGTU | VXCMP_VMSGT
   deriving BEq, Inhabited, Repr
@@ -1061,6 +1137,9 @@ inductive instruction where
   | ZVKSHA2TYPE (_ : (zvk_vsha2_funct6 × vregidx × vregidx × vregidx))
   | VSM3ME_VV (_ : (vregidx × vregidx × vregidx))
   | VSM3C_VI (_ : (vregidx × (BitVec 5) × vregidx))
+  | VABS_V (_ : ((BitVec 1) × vregidx × vregidx))
+  | ZVABDTYPE (_ : (zvabd_vabd_func6 × (BitVec 1) × vregidx × vregidx × vregidx))
+  | ZVWABDATYPE (_ : (zvabd_vwabda_func6 × (BitVec 1) × vregidx × vregidx × vregidx))
   | CSRReg (_ : (csreg × regidx × regidx × csrop))
   | CSRImm (_ : (csreg × (BitVec 5) × regidx × csrop))
   | SINVAL_VMA (_ : (regidx × regidx))
@@ -1069,6 +1148,7 @@ inductive instruction where
   | WRS (_ : wrsop)
   | ZICOND_RTYPE (_ : (regidx × regidx × regidx × zicondop))
   | ZICBOM (_ : (cbop_zicbom × regidx))
+  | BITYPE (_ : ((BitVec 13) × (BitVec 5) × regidx × biop))
   | ZICBOZ (_ : regidx)
   | FENCEI (_ : ((BitVec 12) × regidx × regidx))
   | FCVT_BF16_S (_ : (fregidx × rounding_mode × fregidx))
@@ -1085,7 +1165,9 @@ inductive instruction where
 
 abbrev Vtype := (BitVec 32)
 
-inductive InterruptType where | I_U_Software | I_S_Software | I_M_Software | I_U_Timer | I_S_Timer | I_M_Timer | I_U_External | I_S_External | I_M_External
+abbrev sew_bitsize := Int
+
+inductive InterruptType where | I_Reserved_0 | I_S_Software | I_VS_Software | I_M_Software | I_Reserved_4 | I_S_Timer | I_VS_Timer | I_M_Timer | I_Reserved_8 | I_S_External | I_VS_External | I_M_External | I_SG_External | I_COF
   deriving BEq, Inhabited, Repr
   open InterruptType
 
@@ -1279,8 +1361,6 @@ abbrev SEW_pow := Nat
 
 abbrev LMUL_pow := Int
 
-abbrev sew_bitsize := Int
-
 
 
 inductive agtype where | UNDISTURBED | AGNOSTIC
@@ -1368,6 +1448,7 @@ inductive ExecutionResult where
   | ExecuteAs (_ : instruction)
   | Enter_Wait (_ : WaitReason)
   | Illegal_Instruction (_ : Unit)
+  | Virtual_Instruction (_ : Unit)
   | Trap (_ : (Privilege × ctl_result × xlenbits))
   | Memory_Exception (_ : (virtaddr × ExceptionType))
   | Ext_CSR_Check_Failure (_ : Unit)
@@ -1382,6 +1463,8 @@ inductive ExecutionResult where
 inductive seed_opst where | BIST | ES16 | WAIT | DEAD
   deriving BEq, Inhabited, Repr
   open seed_opst
+
+abbrev Srmcfg := (BitVec 32)
 
 abbrev HpmEvent := (BitVec 64)
 
@@ -1426,6 +1509,7 @@ inductive Register : Type where
   | hart_state
   | mhpmcounter
   | mhpmevent
+  | srmcfg
   | satp
   | tlb
   | pma_regions
@@ -1576,6 +1660,18 @@ inductive Register : Type where
   | menvcfg
   | mseccfg
   | senvcfg
+  | sstateen3
+  | sstateen2
+  | sstateen1
+  | sstateen0
+  | mstateen3
+  | mstateen2
+  | mstateen1
+  | mstateen0
+  | hstateen3
+  | hstateen2
+  | hstateen1
+  | hstateen0
   | mstatus
   | misa
   | cur_privilege
@@ -1594,6 +1690,7 @@ abbrev RegisterType : Register → Type
   | .hart_state => HartState
   | .mhpmcounter => (Vector (BitVec 64) 32)
   | .mhpmevent => (Vector (BitVec 64) 32)
+  | .srmcfg => (BitVec 32)
   | .satp => (BitVec 32)
   | .tlb => (Vector (Option TLB_Entry) (2 ^ 6))
   | .pma_regions => (List PMA_Region)
@@ -1744,6 +1841,18 @@ abbrev RegisterType : Register → Type
   | .menvcfg => (BitVec 64)
   | .mseccfg => (BitVec 64)
   | .senvcfg => (BitVec 32)
+  | .sstateen3 => (BitVec 32)
+  | .sstateen2 => (BitVec 32)
+  | .sstateen1 => (BitVec 32)
+  | .sstateen0 => (BitVec 32)
+  | .mstateen3 => (BitVec 64)
+  | .mstateen2 => (BitVec 64)
+  | .mstateen1 => (BitVec 64)
+  | .mstateen0 => (BitVec 64)
+  | .hstateen3 => (BitVec 64)
+  | .hstateen2 => (BitVec 64)
+  | .hstateen1 => (BitVec 64)
+  | .hstateen0 => (BitVec 64)
   | .mstatus => (BitVec 64)
   | .misa => (BitVec 32)
   | .cur_privilege => Privilege

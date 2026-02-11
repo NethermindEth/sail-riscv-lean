@@ -1,3 +1,4 @@
+import LeanRV64D.Flow
 import LeanRV64D.Prelude
 import LeanRV64D.Errors
 import LeanRV64D.MemAddrtype
@@ -5,6 +6,7 @@ import LeanRV64D.MemMetadata
 import LeanRV64D.PhysMemInterface
 import LeanRV64D.Types
 import LeanRV64D.VmemTypes
+import LeanRV64D.MemTypeUtils
 import LeanRV64D.Callbacks
 import LeanRV64D.PmpControl
 import LeanRV64D.SysControl
@@ -29,6 +31,8 @@ open zvk_vaesem_funct6
 open zvk_vaesef_funct6
 open zvk_vaesdm_funct6
 open zvk_vaesdf_funct6
+open zvabd_vwabda_func6
+open zvabd_vabd_func6
 open zicondop
 open xRET_type
 open wxfunct6
@@ -68,6 +72,7 @@ open vfnunary0
 open vextfunct6
 open vector_support
 open uop
+open stateen_bit
 open sopw
 open sop
 open seed_opst
@@ -98,6 +103,7 @@ open mvvmafunct6
 open mvvfunct6
 open mmfunct6
 open misaligned_fault
+open mem_payload
 open maskfunct3
 open landing_pad_expectation
 open iop
@@ -156,6 +162,7 @@ open cfregidx
 open cbop_zicbop
 open cbop_zicbom
 open cbie
+open cacheop
 open bropw_zbb
 open brop_zbs
 open brop_zbkb
@@ -163,9 +170,11 @@ open brop_zbb
 open breakpoint_cause
 open bop
 open biop_zbs
+open biop
 open barrier_kind
 open amoop
 open agtype
+open XenvcfgCbieReservedBehavior
 open WaitReason
 open VectorHalf
 open TrapVectorMode
@@ -177,7 +186,9 @@ open SWCheckCodes
 open SATPMode
 open Reservability
 open Register
+open RV32ZdinxOddRegisterReservedBehavior
 open Privilege
+open PmpWriteOnlyReservedBehavior
 open PmpAddrMatchType
 open PTW_Error
 open PTE_Check
@@ -186,6 +197,7 @@ open InterruptType
 open ISA_Format
 open HartState
 open FetchResult
+open FcsrRmReservedBehavior
 open Ext_DataAddr_Check
 open ExtStatus
 open ExecutionResult
@@ -193,6 +205,7 @@ open ExceptionType
 open CSRAccessType
 open AtomicSupport
 open Architecture
+open AmocasOddRegisterReservedBehavior
 
 /-- Type quantifiers: width : Nat, width > 0 -/
 def is_aligned_paddr (typ_0 : physaddr) (width : Nat) : Bool :=
@@ -204,7 +217,7 @@ def is_aligned_vaddr (typ_0 : virtaddr) (width : Nat) : Bool :=
   let .Virtaddr addr : virtaddr := typ_0
   ((Int.tmod (BitVec.toNatInt addr) width) == 0)
 
-/-- Type quantifiers: k_ex661597_ : Bool, k_ex661596_ : Bool, k_ex661595_ : Bool -/
+/-- Type quantifiers: k_ex791777_ : Bool, k_ex791776_ : Bool, k_ex791775_ : Bool -/
 def read_kind_of_flags (aq : Bool) (rl : Bool) (res : Bool) : SailM read_kind := do
   match (aq, rl, res) with
   | (false, false, false) => (pure Read_plain)
@@ -221,7 +234,7 @@ def read_kind_of_flags (aq : Bool) (rl : Bool) (res : Bool) : SailM read_kind :=
   | (false, true, true) =>
     (internal_error "sys/mem.sail" 59 "Load-reserved with release semantics should be unreachable")
 
-/-- Type quantifiers: k_ex661603_ : Bool, k_ex661602_ : Bool, k_ex661601_ : Bool -/
+/-- Type quantifiers: k_ex791783_ : Bool, k_ex791782_ : Bool, k_ex791781_ : Bool -/
 def write_kind_of_flags (aq : Bool) (rl : Bool) (con : Bool) : SailM write_kind := do
   match (aq, rl, con) with
   | (false, false, false) => (pure Write_plain)
@@ -241,91 +254,145 @@ def write_kind_of_flags (aq : Bool) (rl : Bool) (con : Bool) : SailM write_kind 
     (internal_error "sys/mem.sail" 72
       "Store-conditional with acquire semantics should be unreachable")
 
-def accessFaultFromAccessType (accTy : (MemoryAccessType Unit)) : ExceptionType :=
-  match accTy with
-  | .InstructionFetch () => (E_Fetch_Access_Fault ())
-  | .Load _ => (E_Load_Access_Fault ())
-  | _ => (E_SAMO_Access_Fault ())
-
-def alignmentFaultFromAccessType (accTy : (MemoryAccessType Unit)) : ExceptionType :=
-  match accTy with
-  | .InstructionFetch () => (E_Fetch_Addr_Align ())
-  | .Load _ => (E_Load_Addr_Align ())
-  | _ => (E_SAMO_Addr_Align ())
-
-/-- Type quantifiers: k_ex661607_ : Bool, width : Nat, 0 < width ∧ width ≤ max_mem_access -/
-def pmaCheck (paddr : physaddr) (width : Nat) (accTy : (MemoryAccessType Unit)) (res_or_con : Bool) : SailM (Option ExceptionType) := do
+/-- Type quantifiers: k_ex791787_ : Bool, width : Nat, 0 < width ∧ width ≤ max_mem_access -/
+def pmaCheck (paddr : physaddr) (width : Nat) (access : (MemoryAccessType mem_payload)) (res_or_con : Bool) : SailM (Option ExceptionType) := do
   match (matching_pma (← readReg pma_regions) paddr width) with
-  | none => (pure (some (accessFaultFromAccessType accTy)))
+  | none => (pure (some (accessFaultFromAccessType access)))
   | .some { attributes := attributes, size := _, include_in_device_tree := _, base := _ } =>
-    (let misaligned := (not (is_aligned_paddr paddr width))
-    match attributes.misaligned_fault with
-    | AccessFault =>
-      (if (misaligned : Bool)
-      then (pure (some (accessFaultFromAccessType accTy)))
-      else
-        (let canAccess : Bool :=
-          match accTy with
-          | .InstructionFetch () => attributes.executable
-          | .Load _ =>
-            (attributes.readable && (not (res_or_con && (attributes.reservability == RsrvNone))))
-          | .Store _ =>
-            (attributes.writable && (not (res_or_con && (attributes.reservability == RsrvNone))))
-          | .LoadStore (_, _) => (attributes.readable && attributes.writable)
-        let _ : Unit :=
-          if (((get_config_print_pma ()) && (not canAccess)) : Bool)
-          then
-            (print_endline
-              (HAppend.hAppend "PMA check failed for "
-                (HAppend.hAppend (hex_bits_str (bits_of_physaddr paddr))
-                  (HAppend.hAppend " PMA " (pma_attributes_to_str attributes)))))
-          else ()
-        if (canAccess : Bool)
-        then (pure none)
-        else (pure (some (accessFaultFromAccessType accTy)))))
-    | AlignmentFault =>
-      (if (misaligned : Bool)
-      then (pure (some (alignmentFaultFromAccessType accTy)))
-      else
-        (let canAccess : Bool :=
-          match accTy with
-          | .InstructionFetch () => attributes.executable
-          | .Load _ =>
-            (attributes.readable && (not (res_or_con && (attributes.reservability == RsrvNone))))
-          | .Store _ =>
-            (attributes.writable && (not (res_or_con && (attributes.reservability == RsrvNone))))
-          | .LoadStore (_, _) => (attributes.readable && attributes.writable)
-        let _ : Unit :=
-          if (((get_config_print_pma ()) && (not canAccess)) : Bool)
-          then
-            (print_endline
-              (HAppend.hAppend "PMA check failed for "
-                (HAppend.hAppend (hex_bits_str (bits_of_physaddr paddr))
-                  (HAppend.hAppend " PMA " (pma_attributes_to_str attributes)))))
-          else ()
-        if (canAccess : Bool)
-        then (pure none)
-        else (pure (some (accessFaultFromAccessType accTy)))))
-    | _ =>
-      (let canAccess : Bool :=
-        match accTy with
-        | .InstructionFetch () => attributes.executable
-        | .Load _ =>
-          (attributes.readable && (not (res_or_con && (attributes.reservability == RsrvNone))))
-        | .Store _ =>
-          (attributes.writable && (not (res_or_con && (attributes.reservability == RsrvNone))))
-        | .LoadStore (_, _) => (attributes.readable && attributes.writable)
-      let _ : Unit :=
-        if (((get_config_print_pma ()) && (not canAccess)) : Bool)
-        then
-          (print_endline
-            (HAppend.hAppend "PMA check failed for "
-              (HAppend.hAppend (hex_bits_str (bits_of_physaddr paddr))
-                (HAppend.hAppend " PMA " (pma_attributes_to_str attributes)))))
-        else ()
-      if (canAccess : Bool)
-      then (pure none)
-      else (pure (some (accessFaultFromAccessType accTy)))))
+    (do
+      let misaligned := (not (is_aligned_paddr paddr width))
+      match attributes.misaligned_fault with
+      | AccessFault =>
+        (do
+          if (misaligned : Bool)
+          then (pure (some (accessFaultFromAccessType access)))
+          else
+            (do
+              let canAccess ← (( do
+                match access with
+                | .InstructionFetch () => (pure attributes.executable)
+                | .Load _ =>
+                  (do
+                    assert (not res_or_con) "sys/mem.sail:96.58-96.59"
+                    (pure attributes.readable))
+                | .Store _ => (pure attributes.writable)
+                | .LoadReserved _ =>
+                  (do
+                    assert res_or_con "sys/mem.sail:102.53-102.54"
+                    (pure (attributes.readable && (bne attributes.reservability RsrvNone))))
+                | .StoreConditional _ =>
+                  (do
+                    assert res_or_con "sys/mem.sail:103.53-103.54"
+                    (pure (attributes.writable && (bne attributes.reservability RsrvNone))))
+                | .Atomic (_, _, _) =>
+                  (do
+                    assert res_or_con "sys/mem.sail:106.53-106.54"
+                    (pure (attributes.readable && attributes.writable)))
+                | .CacheAccess (.CB_zero ()) =>
+                  (pure (attributes.writable && attributes.supports_cbo_zero))
+                | .CacheAccess (.CB_manage _) => (pure (attributes.readable || attributes.writable))
+                | .CacheAccess (.CB_prefetch p) =>
+                  (match p with
+                  | PREFETCH_R => (pure attributes.readable)
+                  | PREFETCH_W => (pure attributes.writable)
+                  | PREFETCH_I => (pure attributes.executable)) ) : SailM Bool )
+              let _ : Unit :=
+                if (((get_config_print_pma ()) && (not canAccess)) : Bool)
+                then
+                  (print_endline
+                    (HAppend.hAppend "PMA check failed for "
+                      (HAppend.hAppend (hex_bits_str (bits_of_physaddr paddr))
+                        (HAppend.hAppend " PMA " (pma_attributes_to_str attributes)))))
+                else ()
+              if (canAccess : Bool)
+              then (pure none)
+              else (pure (some (accessFaultFromAccessType access)))))
+      | AlignmentFault =>
+        (do
+          if (misaligned : Bool)
+          then (pure (some (alignmentFaultFromAccessType access)))
+          else
+            (do
+              let canAccess ← (( do
+                match access with
+                | .InstructionFetch () => (pure attributes.executable)
+                | .Load _ =>
+                  (do
+                    assert (not res_or_con) "sys/mem.sail:96.58-96.59"
+                    (pure attributes.readable))
+                | .Store _ => (pure attributes.writable)
+                | .LoadReserved _ =>
+                  (do
+                    assert res_or_con "sys/mem.sail:102.53-102.54"
+                    (pure (attributes.readable && (bne attributes.reservability RsrvNone))))
+                | .StoreConditional _ =>
+                  (do
+                    assert res_or_con "sys/mem.sail:103.53-103.54"
+                    (pure (attributes.writable && (bne attributes.reservability RsrvNone))))
+                | .Atomic (_, _, _) =>
+                  (do
+                    assert res_or_con "sys/mem.sail:106.53-106.54"
+                    (pure (attributes.readable && attributes.writable)))
+                | .CacheAccess (.CB_zero ()) =>
+                  (pure (attributes.writable && attributes.supports_cbo_zero))
+                | .CacheAccess (.CB_manage _) => (pure (attributes.readable || attributes.writable))
+                | .CacheAccess (.CB_prefetch p) =>
+                  (match p with
+                  | PREFETCH_R => (pure attributes.readable)
+                  | PREFETCH_W => (pure attributes.writable)
+                  | PREFETCH_I => (pure attributes.executable)) ) : SailM Bool )
+              let _ : Unit :=
+                if (((get_config_print_pma ()) && (not canAccess)) : Bool)
+                then
+                  (print_endline
+                    (HAppend.hAppend "PMA check failed for "
+                      (HAppend.hAppend (hex_bits_str (bits_of_physaddr paddr))
+                        (HAppend.hAppend " PMA " (pma_attributes_to_str attributes)))))
+                else ()
+              if (canAccess : Bool)
+              then (pure none)
+              else (pure (some (accessFaultFromAccessType access)))))
+      | _ =>
+        (do
+          let canAccess ← (( do
+            match access with
+            | .InstructionFetch () => (pure attributes.executable)
+            | .Load _ =>
+              (do
+                assert (not res_or_con) "sys/mem.sail:96.58-96.59"
+                (pure attributes.readable))
+            | .Store _ => (pure attributes.writable)
+            | .LoadReserved _ =>
+              (do
+                assert res_or_con "sys/mem.sail:102.53-102.54"
+                (pure (attributes.readable && (bne attributes.reservability RsrvNone))))
+            | .StoreConditional _ =>
+              (do
+                assert res_or_con "sys/mem.sail:103.53-103.54"
+                (pure (attributes.writable && (bne attributes.reservability RsrvNone))))
+            | .Atomic (_, _, _) =>
+              (do
+                assert res_or_con "sys/mem.sail:106.53-106.54"
+                (pure (attributes.readable && attributes.writable)))
+            | .CacheAccess (.CB_zero ()) =>
+              (pure (attributes.writable && attributes.supports_cbo_zero))
+            | .CacheAccess (.CB_manage _) => (pure (attributes.readable || attributes.writable))
+            | .CacheAccess (.CB_prefetch p) =>
+              (match p with
+              | PREFETCH_R => (pure attributes.readable)
+              | PREFETCH_W => (pure attributes.writable)
+              | PREFETCH_I => (pure attributes.executable)) ) : SailM Bool )
+          let _ : Unit :=
+            if (((get_config_print_pma ()) && (not canAccess)) : Bool)
+            then
+              (print_endline
+                (HAppend.hAppend "PMA check failed for "
+                  (HAppend.hAppend (hex_bits_str (bits_of_physaddr paddr))
+                    (HAppend.hAppend " PMA " (pma_attributes_to_str attributes)))))
+            else ()
+          if (canAccess : Bool)
+          then (pure none)
+          else (pure (some (accessFaultFromAccessType access)))))
 
 def alignmentOrAccessFaultPriority (exc : ExceptionType) : SailM Nat := do
   match exc with
@@ -336,7 +403,7 @@ def alignmentOrAccessFaultPriority (exc : ExceptionType) : SailM Nat := do
   | .E_Load_Addr_Align () => (pure 0)
   | .E_SAMO_Addr_Align () => (pure 0)
   | _ =>
-    (internal_error "sys/mem.sail" 139
+    (internal_error "sys/mem.sail" 162
       (HAppend.hAppend "Invalid exception: " (exceptionType_to_str exc)))
 
 def highestPriorityAlignmentOrAccessFault (l : ExceptionType) (r : ExceptionType) : SailM ExceptionType := do
@@ -344,33 +411,33 @@ def highestPriorityAlignmentOrAccessFault (l : ExceptionType) (r : ExceptionType
   then (pure l)
   else (pure r)
 
-/-- Type quantifiers: k_ex661778_ : Bool, width : Nat, 0 < width ∧ width ≤ max_mem_access -/
-def phys_access_check (typ : (MemoryAccessType Unit)) (priv : Privilege) (paddr : physaddr) (width : Nat) (res_or_con : Bool) : SailM (Option ExceptionType) := do
-  let pmpError ← (( do (pmpCheck paddr width typ priv) ) : SailM (Option ExceptionType) )
-  let pmaError ← (( do (pmaCheck paddr width typ res_or_con) ) : SailM (Option ExceptionType) )
+/-- Type quantifiers: k_ex791883_ : Bool, width : Nat, 0 < width ∧ width ≤ max_mem_access -/
+def phys_access_check (access : (MemoryAccessType mem_payload)) (priv : Privilege) (paddr : physaddr) (width : Nat) (res_or_con : Bool) : SailM (Option ExceptionType) := do
+  let pmpError ← (( do (pmpCheck paddr width access priv) ) : SailM (Option ExceptionType) )
+  let pmaError ← (( do (pmaCheck paddr width access res_or_con) ) : SailM (Option ExceptionType) )
   match (pmpError, pmaError) with
   | (none, none) => (pure none)
   | (.some e, none) => (pure (some e))
   | (none, .some e) => (pure (some e))
   | (.some e0, .some e1) => (pure (some (← (highestPriorityAlignmentOrAccessFault e0 e1))))
 
-/-- Type quantifiers: k_ex661783_ : Bool, k_ex661782_ : Bool, k_ex661781_ : Bool, k_ex661780_ : Bool, width
+/-- Type quantifiers: k_ex791888_ : Bool, k_ex791887_ : Bool, k_ex791886_ : Bool, k_ex791885_ : Bool, width
   : Nat, width ≥ 0, 0 < width ∧ width ≤ max_mem_access -/
-def checked_mem_read (t : (MemoryAccessType Unit)) (priv : Privilege) (paddr : physaddr) (width : Nat) (aq : Bool) (rl : Bool) (res : Bool) (meta' : Bool) : SailM (Result ((BitVec (8 * width)) × Unit) ExceptionType) := do
-  match (← (phys_access_check t priv paddr width res)) with
+def checked_mem_read (access : (MemoryAccessType mem_payload)) (priv : Privilege) (paddr : physaddr) (width : Nat) (aq : Bool) (rl : Bool) (res : Bool) (meta' : Bool) : SailM (Result ((BitVec (8 * width)) × Unit) ExceptionType) := do
+  match (← (phys_access_check access priv paddr width res)) with
   | .some e => (pure (Err e))
   | none =>
     (do
       if ((← (within_mmio_readable paddr width)) : Bool)
-      then (pure (MemoryOpResult_add_meta (← (mmio_read t paddr width)) default_meta))
+      then (pure (MemoryOpResult_add_meta (← (mmio_read access paddr width)) default_meta))
       else
         (do
           let rk ← do (read_kind_of_flags aq rl res)
           (pure (Ok (← (read_ram rk paddr width meta'))))))
 
-/-- Type quantifiers: k_ex661792_ : Bool, k_ex661791_ : Bool, k_ex661790_ : Bool, k_ex661789_ : Bool, width
+/-- Type quantifiers: k_ex791897_ : Bool, k_ex791896_ : Bool, k_ex791895_ : Bool, k_ex791894_ : Bool, width
   : Nat, width ≥ 0, 0 < width ∧ width ≤ max_mem_access -/
-def mem_read_priv_meta (typ : (MemoryAccessType Unit)) (priv : Privilege) (paddr : physaddr) (width : Nat) (aq : Bool) (rl : Bool) (res : Bool) (meta' : Bool) : SailM (Result ((BitVec (8 * width)) × Unit) ExceptionType) := do
+def mem_read_priv_meta (access : (MemoryAccessType mem_payload)) (priv : Privilege) (paddr : physaddr) (width : Nat) (aq : Bool) (rl : Bool) (res : Bool) (meta' : Bool) : SailM (Result ((BitVec (8 * width)) × Unit) ExceptionType) := do
   let result ← (( do
     if (((aq || res) && (not (is_aligned_paddr paddr width))) : Bool)
     then (pure (Err (E_Load_Addr_Align ())))
@@ -379,45 +446,45 @@ def mem_read_priv_meta (typ : (MemoryAccessType Unit)) (priv : Privilege) (paddr
         match (aq, rl, res) with
         | (false, true, false) => sailThrow ((Error_not_implemented "load.rl"))
         | (false, true, true) => sailThrow ((Error_not_implemented "lr.rl"))
-        | (_, _, _) => (checked_mem_read typ priv paddr width aq rl res meta')) ) : SailM
+        | (_, _, _) => (checked_mem_read access priv paddr width aq rl res meta')) ) : SailM
     (MemoryOpResult ((BitVec (8 * width)) × mem_meta)) )
   let _ : Unit :=
     match result with
     | .Ok (value, _) =>
-      (mem_read_callback (accessType_to_str typ) (bits_of_physaddr paddr) width value)
+      (mem_read_callback (accessType_to_str access) (bits_of_physaddr paddr) width value)
     | .Err e => (mem_exception_callback (bits_of_physaddr paddr) (exceptionType_bits_forwards e))
   (pure result)
 
-/-- Type quantifiers: k_ex661846_ : Bool, k_ex661845_ : Bool, k_ex661844_ : Bool, k_ex661843_ : Bool, width
+/-- Type quantifiers: k_ex791951_ : Bool, k_ex791950_ : Bool, k_ex791949_ : Bool, k_ex791948_ : Bool, width
   : Nat, width ≥ 0, 0 < width ∧ width ≤ max_mem_access -/
-def mem_read_meta (typ : (MemoryAccessType Unit)) (paddr : physaddr) (width : Nat) (aq : Bool) (rl : Bool) (res : Bool) (meta' : Bool) : SailM (Result ((BitVec (8 * width)) × Unit) ExceptionType) := do
-  (mem_read_priv_meta typ
-    (← (effectivePrivilege typ (← readReg mstatus) (← readReg cur_privilege))) paddr width aq
-    rl res meta')
+def mem_read_meta (access : (MemoryAccessType mem_payload)) (paddr : physaddr) (width : Nat) (aq : Bool) (rl : Bool) (res : Bool) (meta' : Bool) : SailM (Result ((BitVec (8 * width)) × Unit) ExceptionType) := do
+  (mem_read_priv_meta access
+    (← (effectivePrivilege access (← readReg mstatus) (← readReg cur_privilege))) paddr width
+    aq rl res meta')
 
-/-- Type quantifiers: k_ex661849_ : Bool, k_ex661848_ : Bool, k_ex661847_ : Bool, width : Nat, width
+/-- Type quantifiers: k_ex791954_ : Bool, k_ex791953_ : Bool, k_ex791952_ : Bool, width : Nat, width
   ≥ 0, 0 < width ∧ width ≤ max_mem_access -/
-def mem_read_priv (typ : (MemoryAccessType Unit)) (priv : Privilege) (paddr : physaddr) (width : Nat) (aq : Bool) (rl : Bool) (res : Bool) : SailM (Result (BitVec (8 * width)) ExceptionType) := do
-  (pure (MemoryOpResult_drop_meta (← (mem_read_priv_meta typ priv paddr width aq rl res false))))
+def mem_read_priv (access : (MemoryAccessType mem_payload)) (priv : Privilege) (paddr : physaddr) (width : Nat) (aq : Bool) (rl : Bool) (res : Bool) : SailM (Result (BitVec (8 * width)) ExceptionType) := do
+  (pure (MemoryOpResult_drop_meta (← (mem_read_priv_meta access priv paddr width aq rl res false))))
 
-/-- Type quantifiers: k_ex661852_ : Bool, k_ex661851_ : Bool, k_ex661850_ : Bool, width : Nat, width
+/-- Type quantifiers: k_ex791957_ : Bool, k_ex791956_ : Bool, k_ex791955_ : Bool, width : Nat, width
   ≥ 0, 0 < width ∧ width ≤ max_mem_access -/
-def mem_read (typ : (MemoryAccessType Unit)) (paddr : physaddr) (width : Nat) (aq : Bool) (rel : Bool) (res : Bool) : SailM (Result (BitVec (8 * width)) ExceptionType) := do
-  (mem_read_priv typ
-    (← (effectivePrivilege typ (← readReg mstatus) (← readReg cur_privilege))) paddr width aq
-    rel res)
+def mem_read (access : (MemoryAccessType mem_payload)) (paddr : physaddr) (width : Nat) (aq : Bool) (rel : Bool) (res : Bool) : SailM (Result (BitVec (8 * width)) ExceptionType) := do
+  (mem_read_priv access
+    (← (effectivePrivilege access (← readReg mstatus) (← readReg cur_privilege))) paddr width
+    aq rel res)
 
-/-- Type quantifiers: k_ex661855_ : Bool, k_ex661854_ : Bool, k_ex661853_ : Bool, width : Nat, 0 <
+/-- Type quantifiers: k_ex791960_ : Bool, k_ex791959_ : Bool, k_ex791958_ : Bool, width : Nat, 0 <
   width ∧ width ≤ max_mem_access -/
 def mem_write_ea (addr : physaddr) (width : Nat) (aq : Bool) (rl : Bool) (con : Bool) : SailM (Result Unit ExceptionType) := do
   if (((rl || con) && (not (is_aligned_paddr addr width))) : Bool)
   then (pure (Err (E_SAMO_Addr_Align ())))
   else (pure (Ok (write_ram_ea (← (write_kind_of_flags aq rl con)) addr width)))
 
-/-- Type quantifiers: k_ex661866_ : Bool, k_ex661865_ : Bool, k_ex661864_ : Bool, width : Nat, width
+/-- Type quantifiers: k_ex791971_ : Bool, k_ex791970_ : Bool, k_ex791969_ : Bool, width : Nat, width
   ≥ 0, 0 < width ∧ width ≤ max_mem_access -/
-def checked_mem_write (paddr : physaddr) (width : Nat) (data : (BitVec (8 * width))) (typ : (MemoryAccessType Unit)) (priv : Privilege) (meta' : Unit) (aq : Bool) (rl : Bool) (con : Bool) : SailM (Result Bool ExceptionType) := do
-  match (← (phys_access_check typ priv paddr width con)) with
+def checked_mem_write (paddr : physaddr) (width : Nat) (data : (BitVec (8 * width))) (access : (MemoryAccessType mem_payload)) (priv : Privilege) (meta' : Unit) (aq : Bool) (rl : Bool) (con : Bool) : SailM (Result Bool ExceptionType) := do
+  match (← (phys_access_check access priv paddr width con)) with
   | .some e => (pure (Err e))
   | none =>
     (do
@@ -428,34 +495,35 @@ def checked_mem_write (paddr : physaddr) (width : Nat) (data : (BitVec (8 * widt
           let wk ← do (write_kind_of_flags aq rl con)
           (pure (Ok (← (write_ram wk paddr width data meta'))))))
 
-/-- Type quantifiers: k_ex661878_ : Bool, k_ex661877_ : Bool, k_ex661876_ : Bool, width : Nat, width
+/-- Type quantifiers: k_ex791983_ : Bool, k_ex791982_ : Bool, k_ex791981_ : Bool, width : Nat, width
   ≥ 0, 0 < width ∧ width ≤ max_mem_access -/
-def mem_write_value_priv_meta (paddr : physaddr) (width : Nat) (value : (BitVec (8 * width))) (typ : (MemoryAccessType Unit)) (priv : Privilege) (meta' : Unit) (aq : Bool) (rl : Bool) (con : Bool) : SailM (Result Bool ExceptionType) := do
+def mem_write_value_priv_meta (paddr : physaddr) (width : Nat) (value : (BitVec (8 * width))) (access : (MemoryAccessType mem_payload)) (priv : Privilege) (meta' : Unit) (aq : Bool) (rl : Bool) (con : Bool) : SailM (Result Bool ExceptionType) := do
   if (((rl || con) && (not (is_aligned_paddr paddr width))) : Bool)
   then (pure (Err (E_SAMO_Addr_Align ())))
   else
     (do
-      let result ← do (checked_mem_write paddr width value typ priv meta' aq rl con)
+      let result ← do (checked_mem_write paddr width value access priv meta' aq rl con)
       let _ : Unit :=
         match result with
-        | .Ok _ => (mem_write_callback (accessType_to_str typ) (bits_of_physaddr paddr) width value)
+        | .Ok _ =>
+          (mem_write_callback (accessType_to_str access) (bits_of_physaddr paddr) width value)
         | .Err e =>
           (mem_exception_callback (bits_of_physaddr paddr) (exceptionType_bits_forwards e))
       (pure result))
 
-/-- Type quantifiers: k_ex661890_ : Bool, k_ex661889_ : Bool, k_ex661888_ : Bool, width : Nat, width
+/-- Type quantifiers: k_ex791995_ : Bool, k_ex791994_ : Bool, k_ex791993_ : Bool, width : Nat, width
   ≥ 0, 0 < width ∧ width ≤ max_mem_access -/
 def mem_write_value_priv (paddr : physaddr) (width : Nat) (value : (BitVec (8 * width))) (priv : Privilege) (aq : Bool) (rl : Bool) (con : Bool) : SailM (Result Bool ExceptionType) := do
   (mem_write_value_priv_meta paddr width value (Store default_write_acc) priv default_meta aq rl con)
 
-/-- Type quantifiers: k_ex661893_ : Bool, k_ex661892_ : Bool, k_ex661891_ : Bool, width : Nat, width
+/-- Type quantifiers: k_ex791998_ : Bool, k_ex791997_ : Bool, k_ex791996_ : Bool, width : Nat, width
   ≥ 0, 0 < width ∧ width ≤ max_mem_access -/
-def mem_write_value_meta (paddr : physaddr) (width : Nat) (value : (BitVec (8 * width))) (ext_acc : Unit) (meta' : Unit) (aq : Bool) (rl : Bool) (con : Bool) : SailM (Result Bool ExceptionType) := do
-  let typ := (Store ext_acc)
-  let ep ← do (effectivePrivilege typ (← readReg mstatus) (← readReg cur_privilege))
-  (mem_write_value_priv_meta paddr width value typ ep meta' aq rl con)
+def mem_write_value_meta (paddr : physaddr) (width : Nat) (value : (BitVec (8 * width))) (payload : mem_payload) (meta' : Unit) (aq : Bool) (rl : Bool) (con : Bool) : SailM (Result Bool ExceptionType) := do
+  let access := (Store payload)
+  let ep ← do (effectivePrivilege access (← readReg mstatus) (← readReg cur_privilege))
+  (mem_write_value_priv_meta paddr width value access ep meta' aq rl con)
 
-/-- Type quantifiers: k_ex661896_ : Bool, k_ex661895_ : Bool, k_ex661894_ : Bool, width : Nat, width
+/-- Type quantifiers: k_ex792001_ : Bool, k_ex792000_ : Bool, k_ex791999_ : Bool, width : Nat, width
   ≥ 0, 0 < width ∧ width ≤ max_mem_access -/
 def mem_write_value (paddr : physaddr) (width : Nat) (value : (BitVec (8 * width))) (aq : Bool) (rl : Bool) (con : Bool) : SailM (Result Bool ExceptionType) := do
   (mem_write_value_meta paddr width value default_write_acc default_meta aq rl con)

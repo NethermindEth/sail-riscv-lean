@@ -22,6 +22,8 @@ open zvk_vaesem_funct6
 open zvk_vaesef_funct6
 open zvk_vaesdm_funct6
 open zvk_vaesdf_funct6
+open zvabd_vwabda_func6
+open zvabd_vabd_func6
 open zicondop
 open xRET_type
 open wxfunct6
@@ -61,6 +63,7 @@ open vfnunary0
 open vextfunct6
 open vector_support
 open uop
+open stateen_bit
 open sopw
 open sop
 open seed_opst
@@ -91,6 +94,7 @@ open mvvmafunct6
 open mvvfunct6
 open mmfunct6
 open misaligned_fault
+open mem_payload
 open maskfunct3
 open landing_pad_expectation
 open iop
@@ -149,6 +153,7 @@ open cfregidx
 open cbop_zicbop
 open cbop_zicbom
 open cbie
+open cacheop
 open bropw_zbb
 open brop_zbs
 open brop_zbkb
@@ -156,9 +161,11 @@ open brop_zbb
 open breakpoint_cause
 open bop
 open biop_zbs
+open biop
 open barrier_kind
 open amoop
 open agtype
+open XenvcfgCbieReservedBehavior
 open WaitReason
 open VectorHalf
 open TrapVectorMode
@@ -170,7 +177,9 @@ open SWCheckCodes
 open SATPMode
 open Reservability
 open Register
+open RV32ZdinxOddRegisterReservedBehavior
 open Privilege
+open PmpWriteOnlyReservedBehavior
 open PmpAddrMatchType
 open PTW_Error
 open PTE_Check
@@ -179,6 +188,7 @@ open InterruptType
 open ISA_Format
 open HartState
 open FetchResult
+open FcsrRmReservedBehavior
 open Ext_DataAddr_Check
 open ExtStatus
 open ExecutionResult
@@ -186,6 +196,7 @@ open ExceptionType
 open CSRAccessType
 open AtomicSupport
 open Architecture
+open AmocasOddRegisterReservedBehavior
 
 def undefined_Misa (_ : Unit) : SailM (BitVec 32) := do
   (undefined_bitvector 32)
@@ -227,9 +238,39 @@ def _set_Misa_B (r_ref : (RegisterRef (BitVec 32))) (v : (BitVec 1)) : SailM Uni
 def _update_Misa_C (v : (BitVec 32)) (x : (BitVec 1)) : (BitVec 32) :=
   (Sail.BitVec.updateSubrange v 2 2 x)
 
+def _update_Hstateen0_C (v : (BitVec 64)) (x : (BitVec 1)) : (BitVec 64) :=
+  (Sail.BitVec.updateSubrange v 0 0 x)
+
+def _update_Mstateen0_C (v : (BitVec 64)) (x : (BitVec 1)) : (BitVec 64) :=
+  (Sail.BitVec.updateSubrange v 0 0 x)
+
+def _update_Sstateen0_C (v : (BitVec 32)) (x : (BitVec 1)) : (BitVec 32) :=
+  (Sail.BitVec.updateSubrange v 0 0 x)
+
 def _set_Misa_C (r_ref : (RegisterRef (BitVec 32))) (v : (BitVec 1)) : SailM Unit := do
   let r ← do (reg_deref r_ref)
   writeRegRef r_ref (_update_Misa_C r v)
+
+def _get_Hstateen0_C (v : (BitVec 64)) : (BitVec 1) :=
+  (Sail.BitVec.extractLsb v 0 0)
+
+def _get_Mstateen0_C (v : (BitVec 64)) : (BitVec 1) :=
+  (Sail.BitVec.extractLsb v 0 0)
+
+def _get_Sstateen0_C (v : (BitVec 32)) : (BitVec 1) :=
+  (Sail.BitVec.extractLsb v 0 0)
+
+def _set_Hstateen0_C (r_ref : (RegisterRef (BitVec 64))) (v : (BitVec 1)) : SailM Unit := do
+  let r ← do (reg_deref r_ref)
+  writeRegRef r_ref (_update_Hstateen0_C r v)
+
+def _set_Mstateen0_C (r_ref : (RegisterRef (BitVec 64))) (v : (BitVec 1)) : SailM Unit := do
+  let r ← do (reg_deref r_ref)
+  writeRegRef r_ref (_update_Mstateen0_C r v)
+
+def _set_Sstateen0_C (r_ref : (RegisterRef (BitVec 32))) (v : (BitVec 1)) : SailM Unit := do
+  let r ← do (reg_deref r_ref)
+  writeRegRef r_ref (_update_Sstateen0_C r v)
 
 def _update_Misa_D (v : (BitVec 32)) (x : (BitVec 1)) : (BitVec 32) :=
   (Sail.BitVec.updateSubrange v 3 3 x)
@@ -609,7 +650,7 @@ def legalize_misa (m : (BitVec 32)) (v : (BitVec 32)) : SailM (BitVec 32) := do
                       else 0#1))
                     (if ((hartSupports Ext_H) : Bool)
                     then (_get_Misa_H v)
-                    else 0#1)) (bool_to_bits (not base_E_enabled))) (bool_to_bits base_E_enabled))
+                    else 0#1)) (bool_to_bit (not base_E_enabled))) (bool_to_bit base_E_enabled))
               (if ((hartSupports Ext_M) : Bool)
               then (_get_Misa_M v)
               else 0#1))
@@ -1031,7 +1072,7 @@ def legalize_mstatus (o : (BitVec 64)) (v : (BitVec 64)) : SailM (BitVec 64) := 
   let dirty :=
     (((extStatus_of_bits (_get_Mstatus_FS o)) == Dirty) || (((extStatus_of_bits (_get_Mstatus_XS o)) == Dirty) || ((extStatus_of_bits
             (_get_Mstatus_VS o)) == Dirty)))
-  (pure (_update_Mstatus_SD o (bool_to_bits dirty)))
+  (pure (_update_Mstatus_SD o (bool_to_bit dirty)))
 
 def undefined_Seccfg (_ : Unit) : SailM (BitVec 64) := do
   (undefined_bitvector 64)
@@ -1114,15 +1155,35 @@ def is_fiom_active (_ : Unit) : SailM Bool := do
   | Supervisor => (pure ((_get_MEnvcfg_FIOM (← readReg menvcfg)) == 1#1))
   | User =>
     (pure (((_get_MEnvcfg_FIOM (← readReg menvcfg)) ||| (_get_SEnvcfg_FIOM (← readReg senvcfg))) == 1#1))
-  | VirtualUser => (internal_error "core/sys_regs.sail" 439 "Hypervisor extension not supported")
+  | VirtualUser => (internal_error "core/sys_regs.sail" 451 "Hypervisor extension not supported")
   | VirtualSupervisor =>
-    (internal_error "core/sys_regs.sail" 440 "Hypervisor extension not supported")
+    (internal_error "core/sys_regs.sail" 452 "Hypervisor extension not supported")
 
 def undefined_Minterrupts (_ : Unit) : SailM (BitVec 32) := do
   (undefined_bitvector 32)
 
 def Mk_Minterrupts (v : (BitVec 32)) : (BitVec 32) :=
   v
+
+def _get_Minterrupts_LCOFI (v : (BitVec 32)) : (BitVec 1) :=
+  (Sail.BitVec.extractLsb v 13 13)
+
+def _update_Minterrupts_LCOFI (v : (BitVec 32)) (x : (BitVec 1)) : (BitVec 32) :=
+  (Sail.BitVec.updateSubrange v 13 13 x)
+
+def _update_Sinterrupts_LCOFI (v : (BitVec 32)) (x : (BitVec 1)) : (BitVec 32) :=
+  (Sail.BitVec.updateSubrange v 13 13 x)
+
+def _set_Minterrupts_LCOFI (r_ref : (RegisterRef (BitVec 32))) (v : (BitVec 1)) : SailM Unit := do
+  let r ← do (reg_deref r_ref)
+  writeRegRef r_ref (_update_Minterrupts_LCOFI r v)
+
+def _get_Sinterrupts_LCOFI (v : (BitVec 32)) : (BitVec 1) :=
+  (Sail.BitVec.extractLsb v 13 13)
+
+def _set_Sinterrupts_LCOFI (r_ref : (RegisterRef (BitVec 32))) (v : (BitVec 1)) : SailM Unit := do
+  let r ← do (reg_deref r_ref)
+  writeRegRef r_ref (_update_Sinterrupts_LCOFI r v)
 
 def _get_Minterrupts_MEI (v : (BitVec 32)) : (BitVec 1) :=
   (Sail.BitVec.extractLsb v 11 11)
@@ -1174,6 +1235,16 @@ def _set_Sinterrupts_SEI (r_ref : (RegisterRef (BitVec 32))) (v : (BitVec 1)) : 
   let r ← do (reg_deref r_ref)
   writeRegRef r_ref (_update_Sinterrupts_SEI r v)
 
+def _get_Minterrupts_SGEI (v : (BitVec 32)) : (BitVec 1) :=
+  (Sail.BitVec.extractLsb v 12 12)
+
+def _update_Minterrupts_SGEI (v : (BitVec 32)) (x : (BitVec 1)) : (BitVec 32) :=
+  (Sail.BitVec.updateSubrange v 12 12 x)
+
+def _set_Minterrupts_SGEI (r_ref : (RegisterRef (BitVec 32))) (v : (BitVec 1)) : SailM Unit := do
+  let r ← do (reg_deref r_ref)
+  writeRegRef r_ref (_update_Minterrupts_SGEI r v)
+
 def _get_Minterrupts_SSI (v : (BitVec 32)) : (BitVec 1) :=
   (Sail.BitVec.extractLsb v 1 1)
 
@@ -1214,11 +1285,46 @@ def _set_Sinterrupts_STI (r_ref : (RegisterRef (BitVec 32))) (v : (BitVec 1)) : 
   let r ← do (reg_deref r_ref)
   writeRegRef r_ref (_update_Sinterrupts_STI r v)
 
+def _get_Minterrupts_VSEI (v : (BitVec 32)) : (BitVec 1) :=
+  (Sail.BitVec.extractLsb v 10 10)
+
+def _update_Minterrupts_VSEI (v : (BitVec 32)) (x : (BitVec 1)) : (BitVec 32) :=
+  (Sail.BitVec.updateSubrange v 10 10 x)
+
+def _set_Minterrupts_VSEI (r_ref : (RegisterRef (BitVec 32))) (v : (BitVec 1)) : SailM Unit := do
+  let r ← do (reg_deref r_ref)
+  writeRegRef r_ref (_update_Minterrupts_VSEI r v)
+
+def _get_Minterrupts_VSSI (v : (BitVec 32)) : (BitVec 1) :=
+  (Sail.BitVec.extractLsb v 2 2)
+
+def _update_Minterrupts_VSSI (v : (BitVec 32)) (x : (BitVec 1)) : (BitVec 32) :=
+  (Sail.BitVec.updateSubrange v 2 2 x)
+
+def _set_Minterrupts_VSSI (r_ref : (RegisterRef (BitVec 32))) (v : (BitVec 1)) : SailM Unit := do
+  let r ← do (reg_deref r_ref)
+  writeRegRef r_ref (_update_Minterrupts_VSSI r v)
+
+def _get_Minterrupts_VSTI (v : (BitVec 32)) : (BitVec 1) :=
+  (Sail.BitVec.extractLsb v 6 6)
+
+def _update_Minterrupts_VSTI (v : (BitVec 32)) (x : (BitVec 1)) : (BitVec 32) :=
+  (Sail.BitVec.updateSubrange v 6 6 x)
+
+def _set_Minterrupts_VSTI (r_ref : (RegisterRef (BitVec 32))) (v : (BitVec 1)) : SailM Unit := do
+  let r ← do (reg_deref r_ref)
+  writeRegRef r_ref (_update_Minterrupts_VSTI r v)
+
 def legalize_mip (o : (BitVec 32)) (v : (BitVec 32)) : SailM (BitVec 32) := do
   let v := (Mk_Minterrupts v)
   (pure (_update_Minterrupts_STI
       (_update_Minterrupts_SSI
-        (_update_Minterrupts_SEI o
+        (_update_Minterrupts_SEI
+          (_update_Minterrupts_LCOFI o
+            (← do
+              if ((← (currentlyEnabled Ext_Sscofpmf)) : Bool)
+              then (pure (_get_Minterrupts_LCOFI v))
+              else (pure 0#1)))
           (← do
             if ((← (currentlyEnabled Ext_S)) : Bool)
             then (pure (_get_Minterrupts_SEI v))
@@ -1242,8 +1348,14 @@ def legalize_mie (o : (BitVec 32)) (v : (BitVec 32)) : SailM (BitVec 32) := do
       (_update_Minterrupts_STI
         (_update_Minterrupts_SEI
           (_update_Minterrupts_MSI
-            (_update_Minterrupts_MTI (_update_Minterrupts_MEI o (_get_Minterrupts_MEI v))
-              (_get_Minterrupts_MTI v)) (_get_Minterrupts_MSI v))
+            (_update_Minterrupts_MTI
+              (_update_Minterrupts_MEI
+                (_update_Minterrupts_LCOFI o
+                  (← do
+                    if ((← (currentlyEnabled Ext_Sscofpmf)) : Bool)
+                    then (pure (_get_Minterrupts_LCOFI v))
+                    else (pure 0#1))) (_get_Minterrupts_MEI v)) (_get_Minterrupts_MTI v))
+            (_get_Minterrupts_MSI v))
           (← do
             if ((← (currentlyEnabled Ext_S)) : Bool)
             then (pure (_get_Minterrupts_SEI v))
@@ -1257,9 +1369,31 @@ def legalize_mie (o : (BitVec 32)) (v : (BitVec 32)) : SailM (BitVec 32) := do
         then (pure (_get_Minterrupts_SSI v))
         else (pure 0#1))))
 
-def legalize_mideleg (_o : (BitVec 32)) (v : (BitVec 32)) : (BitVec 32) :=
-  (_update_Minterrupts_MSI
-    (_update_Minterrupts_MTI (_update_Minterrupts_MEI (Mk_Minterrupts v) 0#1) 0#1) 0#1)
+def legalize_mideleg (o : (BitVec 32)) (v : (BitVec 32)) : SailM (BitVec 32) := do
+  let v := (Mk_Minterrupts v)
+  (pure (_update_Minterrupts_SSI
+      (_update_Minterrupts_STI
+        (_update_Minterrupts_SEI
+          (_update_Minterrupts_MSI
+            (_update_Minterrupts_MTI
+              (_update_Minterrupts_MEI
+                (_update_Minterrupts_LCOFI o
+                  (← do
+                    if ((← (currentlyEnabled Ext_Sscofpmf)) : Bool)
+                    then (pure (_get_Minterrupts_LCOFI v))
+                    else (pure 0#1))) 0#1) 0#1) 0#1)
+          (← do
+            if ((← (currentlyEnabled Ext_S)) : Bool)
+            then (pure (_get_Minterrupts_SEI v))
+            else (pure 0#1)))
+        (← do
+          if ((← (currentlyEnabled Ext_S)) : Bool)
+          then (pure (_get_Minterrupts_STI v))
+          else (pure 0#1)))
+      (← do
+        if ((← (currentlyEnabled Ext_S)) : Bool)
+        then (pure (_get_Minterrupts_SSI v))
+        else (pure 0#1))))
 
 def undefined_Medeleg (_ : Unit) : SailM (BitVec 64) := do
   (undefined_bitvector 64)
@@ -1638,7 +1772,7 @@ def lift_sstatus (m : (BitVec 64)) (s : (BitVec 64)) : (BitVec 64) :=
               (_update_Mstatus_SUM
                 (_update_Mstatus_MXR
                   (_update_Mstatus_SPELP
-                    (_update_Mstatus_UXL (_update_Mstatus_SD m (bool_to_bits dirty))
+                    (_update_Mstatus_UXL (_update_Mstatus_SD m (bool_to_bit dirty))
                       (_get_Sstatus_UXL s)) (_get_Sstatus_SPELP s)) (_get_Sstatus_MXR s))
                 (_get_Sstatus_SUM s)) (_get_Sstatus_XS s)) (_get_Sstatus_FS s)) (_get_Sstatus_VS s))
         (_get_Sstatus_SPP s)) (_get_Sstatus_SPIE s)) (_get_Sstatus_SIE s))
@@ -1656,7 +1790,9 @@ def lower_mip (m : (BitVec 32)) (d : (BitVec 32)) : (BitVec 32) :=
   let s : Sinterrupts := (Mk_Sinterrupts (zeros (n := 32)))
   (_update_Sinterrupts_SSI
     (_update_Sinterrupts_STI
-      (_update_Sinterrupts_SEI s ((_get_Minterrupts_SEI m) &&& (_get_Minterrupts_SEI d)))
+      (_update_Sinterrupts_SEI
+        (_update_Sinterrupts_LCOFI s ((_get_Minterrupts_LCOFI m) &&& (_get_Minterrupts_LCOFI d)))
+        ((_get_Minterrupts_SEI m) &&& (_get_Minterrupts_SEI d)))
       ((_get_Minterrupts_STI m) &&& (_get_Minterrupts_STI d)))
     ((_get_Minterrupts_SSI m) &&& (_get_Minterrupts_SSI d)))
 
@@ -1664,33 +1800,42 @@ def lower_mie (m : (BitVec 32)) (d : (BitVec 32)) : (BitVec 32) :=
   let s : Sinterrupts := (Mk_Sinterrupts (zeros (n := 32)))
   (_update_Sinterrupts_SSI
     (_update_Sinterrupts_STI
-      (_update_Sinterrupts_SEI s ((_get_Minterrupts_SEI m) &&& (_get_Minterrupts_SEI d)))
+      (_update_Sinterrupts_SEI
+        (_update_Sinterrupts_LCOFI s ((_get_Minterrupts_LCOFI m) &&& (_get_Minterrupts_LCOFI d)))
+        ((_get_Minterrupts_SEI m) &&& (_get_Minterrupts_SEI d)))
       ((_get_Minterrupts_STI m) &&& (_get_Minterrupts_STI d)))
     ((_get_Minterrupts_SSI m) &&& (_get_Minterrupts_SSI d)))
 
 def lift_sip (o : (BitVec 32)) (d : (BitVec 32)) (s : (BitVec 32)) : (BitVec 32) :=
-  let m : Minterrupts := o
-  if (((_get_Minterrupts_SSI d) == 1#1) : Bool)
-  then (_update_Minterrupts_SSI m (_get_Sinterrupts_SSI s))
-  else m
+  (_update_Minterrupts_LCOFI
+    (_update_Minterrupts_SSI o
+      (if (((_get_Minterrupts_SSI d) == 1#1) : Bool)
+      then (_get_Sinterrupts_SSI s)
+      else (_get_Minterrupts_SSI o)))
+    (if (((_get_Minterrupts_LCOFI d) == 1#1) : Bool)
+    then (_get_Sinterrupts_LCOFI s)
+    else (_get_Minterrupts_LCOFI o)))
 
 def legalize_sip (m : (BitVec 32)) (d : (BitVec 32)) (v : (BitVec 32)) : (BitVec 32) :=
   (lift_sip m d (Mk_Sinterrupts v))
 
 def lift_sie (o : (BitVec 32)) (d : (BitVec 32)) (s : (BitVec 32)) : (BitVec 32) :=
-  let m : Minterrupts := o
-  (_update_Minterrupts_SSI
-    (_update_Minterrupts_STI
-      (_update_Minterrupts_SEI m
-        (if (((_get_Minterrupts_SEI d) == 1#1) : Bool)
-        then (_get_Sinterrupts_SEI s)
-        else (_get_Minterrupts_SEI m)))
-      (if (((_get_Minterrupts_STI d) == 1#1) : Bool)
-      then (_get_Sinterrupts_STI s)
-      else (_get_Minterrupts_STI m)))
-    (if (((_get_Minterrupts_SSI d) == 1#1) : Bool)
-    then (_get_Sinterrupts_SSI s)
-    else (_get_Minterrupts_SSI m)))
+  (_update_Minterrupts_LCOFI
+    (_update_Minterrupts_SSI
+      (_update_Minterrupts_STI
+        (_update_Minterrupts_SEI o
+          (if (((_get_Minterrupts_SEI d) == 1#1) : Bool)
+          then (_get_Sinterrupts_SEI s)
+          else (_get_Minterrupts_SEI o)))
+        (if (((_get_Minterrupts_STI d) == 1#1) : Bool)
+        then (_get_Sinterrupts_STI s)
+        else (_get_Minterrupts_STI o)))
+      (if (((_get_Minterrupts_SSI d) == 1#1) : Bool)
+      then (_get_Sinterrupts_SSI s)
+      else (_get_Minterrupts_SSI o)))
+    (if (((_get_Minterrupts_LCOFI d) == 1#1) : Bool)
+    then (_get_Sinterrupts_LCOFI s)
+    else (_get_Minterrupts_LCOFI o)))
 
 def legalize_sie (m : (BitVec 32)) (d : (BitVec 32)) (v : (BitVec 32)) : (BitVec 32) :=
   (lift_sie m d (Mk_Sinterrupts v))
@@ -1773,8 +1918,8 @@ def feature_enabled_for_priv (p : Privilege) (machine_enable_bit : (BitVec 1)) (
   | User =>
     (pure ((machine_enable_bit == 1#1) && ((not (← (currentlyEnabled Ext_S))) || (supervisor_enable_bit == 1#1))))
   | VirtualSupervisor =>
-    (internal_error "core/sys_regs.sail" 962 "Hypervisor extension not supported")
-  | VirtualUser => (internal_error "core/sys_regs.sail" 963 "Hypervisor extension not supported")
+    (internal_error "core/sys_regs.sail" 995 "Hypervisor extension not supported")
+  | VirtualUser => (internal_error "core/sys_regs.sail" 996 "Hypervisor extension not supported")
 
 /-- Type quantifiers: index : Nat, 0 ≤ index ∧ index ≤ 31 -/
 def counter_enabled (index : Nat) (priv : Privilege) : SailM Bool := do

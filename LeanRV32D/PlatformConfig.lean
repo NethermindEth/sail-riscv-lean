@@ -18,6 +18,8 @@ open zvk_vaesem_funct6
 open zvk_vaesef_funct6
 open zvk_vaesdm_funct6
 open zvk_vaesdf_funct6
+open zvabd_vwabda_func6
+open zvabd_vabd_func6
 open zicondop
 open xRET_type
 open wxfunct6
@@ -57,6 +59,7 @@ open vfnunary0
 open vextfunct6
 open vector_support
 open uop
+open stateen_bit
 open sopw
 open sop
 open seed_opst
@@ -87,6 +90,7 @@ open mvvmafunct6
 open mvvfunct6
 open mmfunct6
 open misaligned_fault
+open mem_payload
 open maskfunct3
 open landing_pad_expectation
 open iop
@@ -145,6 +149,7 @@ open cfregidx
 open cbop_zicbop
 open cbop_zicbom
 open cbie
+open cacheop
 open bropw_zbb
 open brop_zbs
 open brop_zbkb
@@ -152,9 +157,11 @@ open brop_zbb
 open breakpoint_cause
 open bop
 open biop_zbs
+open biop
 open barrier_kind
 open amoop
 open agtype
+open XenvcfgCbieReservedBehavior
 open WaitReason
 open VectorHalf
 open TrapVectorMode
@@ -166,7 +173,9 @@ open SWCheckCodes
 open SATPMode
 open Reservability
 open Register
+open RV32ZdinxOddRegisterReservedBehavior
 open Privilege
+open PmpWriteOnlyReservedBehavior
 open PmpAddrMatchType
 open PTW_Error
 open PTE_Check
@@ -175,6 +184,7 @@ open InterruptType
 open ISA_Format
 open HartState
 open FetchResult
+open FcsrRmReservedBehavior
 open Ext_DataAddr_Check
 open ExtStatus
 open ExecutionResult
@@ -182,6 +192,7 @@ open ExceptionType
 open CSRAccessType
 open AtomicSupport
 open Architecture
+open AmocasOddRegisterReservedBehavior
 
 def plat_cache_block_size_exp : Nat := 6
 
@@ -191,13 +202,15 @@ def plat_enable_dirty_update : Bool := false
 
 def plat_enable_misaligned_access : Bool := true
 
-def plat_clint_base : physaddrbits := unwrapValue ((to_bits_checked (l := 34) (0 : Int)))
+def plat_clint_base : physaddrbits := unwrapValue ((to_bits_checked (l := 34) (33554432 : Int)))
 
-def plat_clint_size : physaddrbits := unwrapValue ((to_bits_checked (l := 34) (0 : Int)))
+def plat_clint_size : physaddrbits := unwrapValue ((to_bits_checked (l := 34) (786432 : Int)))
 
 def plat_insns_per_tick : nat1 := 2
 
 def illegal_instruction_writes_xtval : Bool := true
+
+def virtual_instruction_writes_xtval : Bool := false
 
 def software_breakpoint_writes_xtval : Bool := true
 
@@ -209,11 +222,15 @@ def load_access_fault_writes_xtval : Bool := true
 
 def load_page_fault_writes_xtval : Bool := true
 
+def load_guest_page_fault_writes_xtval : Bool := false
+
 def misaligned_samo_writes_xtval : Bool := true
 
 def samo_access_fault_writes_xtval : Bool := true
 
 def samo_page_fault_writes_xtval : Bool := true
+
+def samo_guest_page_fault_writes_xtval : Bool := false
 
 def misaligned_fetch_writes_xtval : Bool := true
 
@@ -221,6 +238,89 @@ def fetch_access_fault_writes_xtval : Bool := true
 
 def fetch_page_fault_writes_xtval : Bool := true
 
+def fetch_guest_page_fault_writes_xtval : Bool := false
+
 def software_check_fault_writes_xtval : Bool := true
 
 def reserved_exceptions_write_xtval : Bool := false
+
+def undefined_AmocasOddRegisterReservedBehavior (_ : Unit) : SailM AmocasOddRegisterReservedBehavior := do
+  (internal_pick [AMOCAS_Fatal, AMOCAS_Illegal])
+
+/-- Type quantifiers: arg_ : Nat, 0 ≤ arg_ ∧ arg_ ≤ 1 -/
+def AmocasOddRegisterReservedBehavior_of_num (arg_ : Nat) : AmocasOddRegisterReservedBehavior :=
+  match arg_ with
+  | 0 => AMOCAS_Fatal
+  | _ => AMOCAS_Illegal
+
+def num_of_AmocasOddRegisterReservedBehavior (arg_ : AmocasOddRegisterReservedBehavior) : Int :=
+  match arg_ with
+  | AMOCAS_Fatal => 0
+  | AMOCAS_Illegal => 1
+
+def undefined_FcsrRmReservedBehavior (_ : Unit) : SailM FcsrRmReservedBehavior := do
+  (internal_pick [Fcsr_RM_Fatal, Fcsr_RM_Illegal])
+
+/-- Type quantifiers: arg_ : Nat, 0 ≤ arg_ ∧ arg_ ≤ 1 -/
+def FcsrRmReservedBehavior_of_num (arg_ : Nat) : FcsrRmReservedBehavior :=
+  match arg_ with
+  | 0 => Fcsr_RM_Fatal
+  | _ => Fcsr_RM_Illegal
+
+def num_of_FcsrRmReservedBehavior (arg_ : FcsrRmReservedBehavior) : Int :=
+  match arg_ with
+  | Fcsr_RM_Fatal => 0
+  | Fcsr_RM_Illegal => 1
+
+def undefined_PmpWriteOnlyReservedBehavior (_ : Unit) : SailM PmpWriteOnlyReservedBehavior := do
+  (internal_pick [PMP_Fatal, PMP_ClearPermissions])
+
+/-- Type quantifiers: arg_ : Nat, 0 ≤ arg_ ∧ arg_ ≤ 1 -/
+def PmpWriteOnlyReservedBehavior_of_num (arg_ : Nat) : PmpWriteOnlyReservedBehavior :=
+  match arg_ with
+  | 0 => PMP_Fatal
+  | _ => PMP_ClearPermissions
+
+def num_of_PmpWriteOnlyReservedBehavior (arg_ : PmpWriteOnlyReservedBehavior) : Int :=
+  match arg_ with
+  | PMP_Fatal => 0
+  | PMP_ClearPermissions => 1
+
+def undefined_XenvcfgCbieReservedBehavior (_ : Unit) : SailM XenvcfgCbieReservedBehavior := do
+  (internal_pick [Xenvcfg_Fatal, Xenvcfg_ClearPermissions])
+
+/-- Type quantifiers: arg_ : Nat, 0 ≤ arg_ ∧ arg_ ≤ 1 -/
+def XenvcfgCbieReservedBehavior_of_num (arg_ : Nat) : XenvcfgCbieReservedBehavior :=
+  match arg_ with
+  | 0 => Xenvcfg_Fatal
+  | _ => Xenvcfg_ClearPermissions
+
+def num_of_XenvcfgCbieReservedBehavior (arg_ : XenvcfgCbieReservedBehavior) : Int :=
+  match arg_ with
+  | Xenvcfg_Fatal => 0
+  | Xenvcfg_ClearPermissions => 1
+
+def undefined_RV32ZdinxOddRegisterReservedBehavior (_ : Unit) : SailM RV32ZdinxOddRegisterReservedBehavior := do
+  (internal_pick [Zdinx_Fatal, Zdinx_Illegal])
+
+/-- Type quantifiers: arg_ : Nat, 0 ≤ arg_ ∧ arg_ ≤ 1 -/
+def RV32ZdinxOddRegisterReservedBehavior_of_num (arg_ : Nat) : RV32ZdinxOddRegisterReservedBehavior :=
+  match arg_ with
+  | 0 => Zdinx_Fatal
+  | _ => Zdinx_Illegal
+
+def num_of_RV32ZdinxOddRegisterReservedBehavior (arg_ : RV32ZdinxOddRegisterReservedBehavior) : Int :=
+  match arg_ with
+  | Zdinx_Fatal => 0
+  | Zdinx_Illegal => 1
+
+def amocas_odd_register_reserved_behavior : AmocasOddRegisterReservedBehavior := AMOCAS_Illegal
+
+def fcsr_rm_reserved_behavior : FcsrRmReservedBehavior := Fcsr_RM_Illegal
+
+def pmp_write_only_reserved_behavior : PmpWriteOnlyReservedBehavior := PMP_ClearPermissions
+
+def xenvcfg_cbie_reserved_behavior : XenvcfgCbieReservedBehavior := Xenvcfg_ClearPermissions
+
+def rv32zdinx_odd_register_reserved_behavior : RV32ZdinxOddRegisterReservedBehavior := Zdinx_Illegal
+

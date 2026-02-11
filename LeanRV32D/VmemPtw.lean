@@ -18,6 +18,8 @@ open zvk_vaesem_funct6
 open zvk_vaesef_funct6
 open zvk_vaesdm_funct6
 open zvk_vaesdf_funct6
+open zvabd_vwabda_func6
+open zvabd_vabd_func6
 open zicondop
 open xRET_type
 open wxfunct6
@@ -57,6 +59,7 @@ open vfnunary0
 open vextfunct6
 open vector_support
 open uop
+open stateen_bit
 open sopw
 open sop
 open seed_opst
@@ -87,6 +90,7 @@ open mvvmafunct6
 open mvvfunct6
 open mmfunct6
 open misaligned_fault
+open mem_payload
 open maskfunct3
 open landing_pad_expectation
 open iop
@@ -145,6 +149,7 @@ open cfregidx
 open cbop_zicbop
 open cbop_zicbom
 open cbie
+open cacheop
 open bropw_zbb
 open brop_zbs
 open brop_zbkb
@@ -152,9 +157,11 @@ open brop_zbb
 open breakpoint_cause
 open bop
 open biop_zbs
+open biop
 open barrier_kind
 open amoop
 open agtype
+open XenvcfgCbieReservedBehavior
 open WaitReason
 open VectorHalf
 open TrapVectorMode
@@ -166,7 +173,9 @@ open SWCheckCodes
 open SATPMode
 open Reservability
 open Register
+open RV32ZdinxOddRegisterReservedBehavior
 open Privilege
+open PmpWriteOnlyReservedBehavior
 open PmpAddrMatchType
 open PTW_Error
 open PTE_Check
@@ -175,6 +184,7 @@ open InterruptType
 open ISA_Format
 open HartState
 open FetchResult
+open FcsrRmReservedBehavior
 open Ext_DataAddr_Check
 open ExtStatus
 open ExecutionResult
@@ -182,21 +192,40 @@ open ExceptionType
 open CSRAccessType
 open AtomicSupport
 open Architecture
+open AmocasOddRegisterReservedBehavior
 
 def ext_get_ptw_error (failure : pte_check_failure) : PTW_Error :=
   match failure with
   | .PTE_No_Permission () => (PTW_No_Permission ())
   | .PTE_Ext_Failure _ => (PTW_No_Permission ())
 
-def translationException (a : (MemoryAccessType Unit)) (f : PTW_Error) : ExceptionType :=
-  match (a, f) with
+def translationException (access : (MemoryAccessType mem_payload)) (err : PTW_Error) : ExceptionType :=
+  match (access, err) with
   | (_, .PTW_Ext_Error e) => (E_Extension (ext_translate_exception e))
-  | (.LoadStore _, .PTW_No_Access ()) => (E_SAMO_Access_Fault ())
-  | (.LoadStore _, _) => (E_SAMO_Page_Fault ())
+  | (.Atomic _, .PTW_No_Access ()) => (E_SAMO_Access_Fault ())
+  | (.Atomic _, _) => (E_SAMO_Page_Fault ())
   | (.Load _, .PTW_No_Access ()) => (E_Load_Access_Fault ())
   | (.Load _, _) => (E_Load_Page_Fault ())
+  | (.LoadReserved _, .PTW_No_Access ()) => (E_Load_Access_Fault ())
+  | (.LoadReserved _, _) => (E_Load_Page_Fault ())
   | (.Store _, .PTW_No_Access ()) => (E_SAMO_Access_Fault ())
   | (.Store _, _) => (E_SAMO_Page_Fault ())
+  | (.StoreConditional _, .PTW_No_Access ()) => (E_SAMO_Access_Fault ())
+  | (.StoreConditional _, _) => (E_SAMO_Page_Fault ())
   | (.InstructionFetch (), .PTW_No_Access ()) => (E_Fetch_Access_Fault ())
   | (.InstructionFetch (), _) => (E_Fetch_Page_Fault ())
+  | (.CacheAccess (.CB_manage _), .PTW_No_Access ()) => (E_SAMO_Access_Fault ())
+  | (.CacheAccess (.CB_manage _), _) => (E_SAMO_Page_Fault ())
+  | (.CacheAccess (.CB_zero ()), .PTW_No_Access ()) => (E_SAMO_Access_Fault ())
+  | (.CacheAccess (.CB_zero ()), _) => (E_SAMO_Page_Fault ())
+  | (.CacheAccess (.CB_prefetch p), .PTW_No_Access ()) =>
+    (match p with
+    | PREFETCH_R => (E_Load_Access_Fault ())
+    | PREFETCH_W => (E_SAMO_Access_Fault ())
+    | PREFETCH_I => (E_Fetch_Access_Fault ()))
+  | (.CacheAccess (.CB_prefetch p), _) =>
+    (match p with
+    | PREFETCH_R => (E_Load_Page_Fault ())
+    | PREFETCH_W => (E_SAMO_Page_Fault ())
+    | PREFETCH_I => (E_Fetch_Page_Fault ()))
 

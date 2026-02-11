@@ -5,9 +5,11 @@ import LeanRV32D.HexBitsSigned
 import LeanRV32D.DecBits
 import LeanRV32D.Prelude
 import LeanRV32D.Errors
+import LeanRV32D.AextTypes
 import LeanRV32D.Xlen
 import LeanRV32D.Flen
 import LeanRV32D.Vlen
+import LeanRV32D.PlatformConfig
 import LeanRV32D.Extensions
 import LeanRV32D.TypesExt
 
@@ -29,6 +31,8 @@ open zvk_vaesem_funct6
 open zvk_vaesef_funct6
 open zvk_vaesdm_funct6
 open zvk_vaesdf_funct6
+open zvabd_vwabda_func6
+open zvabd_vabd_func6
 open zicondop
 open xRET_type
 open wxfunct6
@@ -68,6 +72,7 @@ open vfnunary0
 open vextfunct6
 open vector_support
 open uop
+open stateen_bit
 open sopw
 open sop
 open seed_opst
@@ -98,6 +103,7 @@ open mvvmafunct6
 open mvvfunct6
 open mmfunct6
 open misaligned_fault
+open mem_payload
 open maskfunct3
 open landing_pad_expectation
 open iop
@@ -156,6 +162,7 @@ open cfregidx
 open cbop_zicbop
 open cbop_zicbom
 open cbie
+open cacheop
 open bropw_zbb
 open brop_zbs
 open brop_zbkb
@@ -163,9 +170,11 @@ open brop_zbb
 open breakpoint_cause
 open bop
 open biop_zbs
+open biop
 open barrier_kind
 open amoop
 open agtype
+open XenvcfgCbieReservedBehavior
 open WaitReason
 open VectorHalf
 open TrapVectorMode
@@ -177,7 +186,9 @@ open SWCheckCodes
 open SATPMode
 open Reservability
 open Register
+open RV32ZdinxOddRegisterReservedBehavior
 open Privilege
+open PmpWriteOnlyReservedBehavior
 open PmpAddrMatchType
 open PTW_Error
 open PTE_Check
@@ -186,6 +197,7 @@ open InterruptType
 open ISA_Format
 open HartState
 open FetchResult
+open FcsrRmReservedBehavior
 open Ext_DataAddr_Check
 open ExtStatus
 open ExecutionResult
@@ -193,6 +205,7 @@ open ExceptionType
 open CSRAccessType
 open AtomicSupport
 open Architecture
+open AmocasOddRegisterReservedBehavior
 
 def pagesize_bits := 12
 
@@ -315,6 +328,13 @@ def privLevel_to_bits (p : Privilege) : (BitVec 2) :=
   let (p, _) := (privLevel_bits_backwards p)
   p
 
+def privLevel_to_virt_bit (p : Privilege) : (BitVec 1) :=
+  let (_, v) := (privLevel_bits_backwards p)
+  v
+
+def privLevel_is_virtual (p : Privilege) : Bool :=
+  ((p == VirtualSupervisor) || (p == VirtualUser))
+
 def Mk_Misa (v : (BitVec 32)) : (BitVec 32) :=
   v
 
@@ -405,6 +425,15 @@ def _update_MEnvcfg_LPE (v : (BitVec 64)) (x : (BitVec 1)) : (BitVec 64) :=
 def _update_MEnvcfg_STCE (v : (BitVec 64)) (x : (BitVec 1)) : (BitVec 64) :=
   (Sail.BitVec.updateSubrange v 63 63 x)
 
+def legalize_xenvcfg_cbie (cbie : (BitVec 2)) : SailM (BitVec 2) := do
+  if ((cbie != 0b10#2) : Bool)
+  then (pure cbie)
+  else
+    (do
+      match xenvcfg_cbie_reserved_behavior with
+      | Xenvcfg_Fatal => (reserved_behavior "xenvcfg.CBIE = 0b10")
+      | Xenvcfg_ClearPermissions => (pure 0b00#2))
+
 def sys_enable_writable_fiom : Bool := true
 
 def Mk_Seccfg (v : (BitVec 64)) : (BitVec 64) :=
@@ -461,8 +490,80 @@ def _update_SEnvcfg_FIOM (v : (BitVec 32)) (x : (BitVec 1)) : (BitVec 32) :=
 def _update_SEnvcfg_LPE (v : (BitVec 32)) (x : (BitVec 1)) : (BitVec 32) :=
   (Sail.BitVec.updateSubrange v 2 2 x)
 
+def Mk_Hstateen0 (v : (BitVec 64)) : (BitVec 64) :=
+  v
+
+def Mk_Hstateen1 (v : (BitVec 64)) : (BitVec 64) :=
+  v
+
+def Mk_Hstateen2 (v : (BitVec 64)) : (BitVec 64) :=
+  v
+
+def Mk_Hstateen3 (v : (BitVec 64)) : (BitVec 64) :=
+  v
+
+def Mk_Mstateen0 (v : (BitVec 64)) : (BitVec 64) :=
+  v
+
+def Mk_Mstateen1 (v : (BitVec 64)) : (BitVec 64) :=
+  v
+
+def Mk_Mstateen2 (v : (BitVec 64)) : (BitVec 64) :=
+  v
+
+def Mk_Mstateen3 (v : (BitVec 64)) : (BitVec 64) :=
+  v
+
+def is_mstateen_accessible (_ : Unit) : Bool :=
+  (hartSupports Ext_Smstateen)
+
+/-- Type quantifiers: idx : Nat, 0 ≤ idx ∧ idx ≤ 3 -/
+def get_mstateen (idx : Nat) : SailM (BitVec 64) := do
+  if ((not (is_mstateen_accessible ())) : Bool)
+  then (pure (ones (n := 64)))
+  else
+    (do
+      match idx with
+      | 0 => readReg mstateen0
+      | 1 => readReg mstateen1
+      | 2 => readReg mstateen2
+      | _ => readReg mstateen3)
+
+def Mk_Sstateen0 (v : (BitVec 32)) : (BitVec 32) :=
+  v
+
+def Mk_Sstateen1 (v : (BitVec 32)) : (BitVec 32) :=
+  v
+
+def Mk_Sstateen2 (v : (BitVec 32)) : (BitVec 32) :=
+  v
+
+def Mk_Sstateen3 (v : (BitVec 32)) : (BitVec 32) :=
+  v
+
+def stateen_bit_index_forwards (arg_ : stateen_bit) : Nat :=
+  match arg_ with
+  | STATEEN_SE => 63
+  | STATEEN_ENVCFG => 62
+  | STATEEN_SRMCFG => 55
+  | STATEEN_FCSR => 1
+
 
 mutual
+/-- Type quantifiers: stateen_reg : Nat, 0 ≤ stateen_reg ∧ stateen_reg ≤ 3 -/
+def check_stateen_bit (priv : Privilege) (bit_idx : stateen_bit) (stateen_reg : Nat) : SailM Bool := do
+  let mask ← (( do
+    match priv with
+    | Machine => (pure (ones (n := 64)))
+    | Supervisor => (get_mstateen stateen_reg)
+    | User => (pure ((← (get_mstateen stateen_reg)) &&& (← (get_sstateen stateen_reg))))
+    | VirtualSupervisor =>
+      (pure ((← (get_mstateen stateen_reg)) &&& (← (get_hstateen stateen_reg))))
+    | VirtualUser =>
+      (pure ((← (get_mstateen stateen_reg)) &&& ((← (get_hstateen stateen_reg)) &&& (← (get_sstateen
+                stateen_reg))))) ) : SailM (BitVec 64) )
+  (pure ((BitVec.access mask (stateen_bit_index_forwards bit_idx)) == 1#1))
+termination_by let (_, _, _) := (priv, bit_idx, stateen_reg); (7).toNat
 def currentlyEnabled (merge_var : extension) : SailM Bool := do
   match merge_var with
   | Ext_Zic64b => (pure (hartSupports Ext_Zic64b))
@@ -489,6 +590,8 @@ def currentlyEnabled (merge_var : extension) : SailM Bool := do
   | Ext_Sv48 => (pure ((hartSupports Ext_Sv48) && (← (currentlyEnabled Ext_S))))
   | Ext_Sv57 => (pure ((hartSupports Ext_Sv57) && (← (currentlyEnabled Ext_S))))
   | Ext_Sstvecd => (pure ((hartSupports Ext_Sstvecd) && (← (currentlyEnabled Ext_S))))
+  | Ext_Smstateen => (pure ((hartSupports Ext_Smstateen) && (← (currentlyEnabled Ext_Zicsr))))
+  | Ext_Ssstateen => (pure ((hartSupports Ext_Ssstateen) && (← (currentlyEnabled Ext_Zicsr))))
   | Ext_F =>
     (pure ((hartSupports Ext_F) && (((_get_Misa_F (← readReg misa)) == 1#1) && (((_get_Mstatus_FS
                 (← readReg mstatus)) != 0b00#2) && (← (currentlyEnabled Ext_Zicsr))))))
@@ -496,7 +599,9 @@ def currentlyEnabled (merge_var : extension) : SailM Bool := do
     (pure ((hartSupports Ext_D) && (((_get_Misa_D (← readReg misa)) == 1#1) && (((_get_Mstatus_FS
                 (← readReg mstatus)) != 0b00#2) && ((flen ≥b 64) && (← (currentlyEnabled
                   Ext_Zicsr)))))))
-  | Ext_Zfinx => (pure ((hartSupports Ext_Zfinx) && (← (currentlyEnabled Ext_Zicsr))))
+  | Ext_Zfinx =>
+    (pure ((hartSupports Ext_Zfinx) && ((← (currentlyEnabled Ext_Zicsr)) && (← (is_zfinx_enabled_by_stateen
+              ())))))
   | Ext_Zvl32b => (pure (hartSupports Ext_Zvl32b))
   | Ext_Zvl64b => (pure (hartSupports Ext_Zvl64b))
   | Ext_Zvl128b => (pure (hartSupports Ext_Zvl128b))
@@ -594,6 +699,7 @@ def currentlyEnabled (merge_var : extension) : SailM Bool := do
   | Ext_Zvknha => (pure ((hartSupports Ext_Zvknha) && (← (currentlyEnabled Ext_Zve32x))))
   | Ext_Zvknhb => (pure ((hartSupports Ext_Zvknhb) && (← (currentlyEnabled Ext_Zve64x))))
   | Ext_Zvksh => (pure ((hartSupports Ext_Zvksh) && (← (currentlyEnabled Ext_Zve32x))))
+  | Ext_Zvabd => (pure ((hartSupports Ext_Zvabd) && (← (currentlyEnabled Ext_Zve32x))))
   | Ext_Zicsr => (pure (hartSupports Ext_Zicsr))
   | Ext_Svinval => (pure (hartSupports Ext_Svinval))
   | Ext_Zihpm => (pure ((hartSupports Ext_Zihpm) && (← (currentlyEnabled Ext_Zicsr))))
@@ -602,8 +708,10 @@ def currentlyEnabled (merge_var : extension) : SailM Bool := do
   | Ext_Zicond => (pure (hartSupports Ext_Zicond))
   | Ext_Zicntr => (pure ((hartSupports Ext_Zicntr) && (← (currentlyEnabled Ext_Zicsr))))
   | Ext_Zicbom => (pure (hartSupports Ext_Zicbom))
+  | Ext_Zibi => (pure (hartSupports Ext_Zibi))
   | Ext_Zicboz => (pure (hartSupports Ext_Zicboz))
   | Ext_Zifencei => (pure (hartSupports Ext_Zifencei))
+  | Ext_Ssqosid => (pure ((hartSupports Ext_Ssqosid) && (← (currentlyEnabled Ext_Zicsr))))
   | Ext_Zfbfmin => (pure ((hartSupports Ext_Zfbfmin) && (← (currentlyEnabled Ext_F))))
   | Ext_Zvfbfmin => (pure ((hartSupports Ext_Zvfbfmin) && (← (currentlyEnabled Ext_Zve32f))))
   | Ext_Zvfbfwma =>
@@ -612,20 +720,56 @@ def currentlyEnabled (merge_var : extension) : SailM Bool := do
   | Ext_Zimop => (pure (hartSupports Ext_Zimop))
   | Ext_Zcmop => (pure ((hartSupports Ext_Zcmop) && (← (currentlyEnabled Ext_Zca))))
 termination_by let ext := merge_var; ((currentlyEnabled_measure ext)).toNat
+/-- Type quantifiers: idx : Nat, 0 ≤ idx ∧ idx ≤ 3 -/
+def get_hstateen (idx : Nat) : SailM (BitVec 64) := do
+  if ((not (← (is_hstateen_accessible ()))) : Bool)
+  then (pure (ones (n := 64)))
+  else
+    (do
+      match idx with
+      | 0 => readReg hstateen0
+      | 1 => readReg hstateen1
+      | 2 => readReg hstateen2
+      | _ => readReg hstateen3)
+termination_by let _ := idx; (6).toNat
+/-- Type quantifiers: idx : Nat, 0 ≤ idx ∧ idx ≤ 3 -/
+def get_sstateen (idx : Nat) : SailM (BitVec 64) := do
+  (pure (0xFFFFFFFF#32 ++ (← do
+        if ((not (← (is_sstateen_accessible ()))) : Bool)
+        then (pure (ones (n := (64 -i 32))))
+        else
+          (do
+            match idx with
+            | 0 => readReg sstateen0
+            | 1 => readReg sstateen1
+            | 2 => readReg sstateen2
+            | _ => readReg sstateen3))))
+termination_by let _ := idx; (3).toNat
 def get_xLPE (p : Privilege) : SailM Bool := do
   match p with
-  | Machine => (pure (bool_bits_backwards (_get_Seccfg_MLPE (← readReg mseccfg))))
-  | Supervisor => (pure (bool_bits_backwards (_get_MEnvcfg_LPE (← readReg menvcfg))))
+  | Machine => (pure (bool_bit_backwards (_get_Seccfg_MLPE (← readReg mseccfg))))
+  | Supervisor => (pure (bool_bit_backwards (_get_MEnvcfg_LPE (← readReg menvcfg))))
   | User =>
     (do
       if ((← (currentlyEnabled Ext_S)) : Bool)
-      then (pure (bool_bits_backwards (_get_SEnvcfg_LPE (← readReg senvcfg))))
-      else (pure (bool_bits_backwards (_get_MEnvcfg_LPE (← readReg menvcfg)))))
+      then (pure (bool_bit_backwards (_get_SEnvcfg_LPE (← readReg senvcfg))))
+      else (pure (bool_bit_backwards (_get_MEnvcfg_LPE (← readReg menvcfg)))))
   | VirtualSupervisor =>
     (internal_error "extensions/cfi/zicfilp_regs.sail" 31 "Hypervisor extension not supported")
   | VirtualUser =>
     (internal_error "extensions/cfi/zicfilp_regs.sail" 32 "Hypervisor extension not supported")
 termination_by let _ := p; (2).toNat
+def is_hstateen_accessible (_ : Unit) : SailM Bool := do
+  (pure ((← (currentlyEnabled Ext_H)) && ((← (currentlyEnabled Ext_Smstateen)) || (← (currentlyEnabled
+            Ext_Ssstateen)))))
+termination_by let () := (); (5).toNat
+def is_sstateen_accessible (_ : Unit) : SailM Bool := do
+  (pure ((← (currentlyEnabled Ext_S)) && ((← (currentlyEnabled Ext_Smstateen)) || (← (currentlyEnabled
+            Ext_Ssstateen)))))
+termination_by let () := (); (2).toNat
+def is_zfinx_enabled_by_stateen (_ : Unit) : SailM Bool := do
+  (check_stateen_bit (← readReg cur_privilege) STATEEN_FCSR 0)
+termination_by let () := (); (8).toNat
 def virtual_memory_supported (_ : Unit) : SailM Bool := do
   (pure ((← (currentlyEnabled Ext_Sv32)) || ((← (currentlyEnabled Ext_Sv39)) || ((← (currentlyEnabled
               Ext_Sv48)) || (← (currentlyEnabled Ext_Sv57))))))
@@ -656,10 +800,7 @@ def legalize_menvcfg (o : (BitVec 64)) (v : (BitVec 64)) : SailM (BitVec 64) := 
             else (pure 0#1)))
         (← do
           if ((← (currentlyEnabled Ext_Zicbom)) : Bool)
-          then
-            (if (((_get_MEnvcfg_CBIE v) != 0b10#2) : Bool)
-            then (pure (_get_MEnvcfg_CBIE v))
-            else (pure 0b00#2))
+          then (legalize_xenvcfg_cbie (_get_MEnvcfg_CBIE v))
           else (pure 0b00#2)))
       (← do
         if ((← (currentlyEnabled Ext_Sstc)) : Bool)
@@ -710,10 +851,7 @@ def legalize_senvcfg (o : (BitVec 32)) (v : (BitVec 32)) : SailM (BitVec 32) := 
           else (pure 0#1)))
       (← do
         if ((← (currentlyEnabled Ext_Zicbom)) : Bool)
-        then
-          (if (((_get_SEnvcfg_CBIE v) != 0b10#2) : Bool)
-          then (pure (_get_SEnvcfg_CBIE v))
-          else (pure 0b00#2))
+        then (legalize_xenvcfg_cbie (_get_SEnvcfg_CBIE v))
         else (pure 0b00#2))))
 
 def privLevel_to_str (p : Privilege) : SailM String := do
@@ -728,12 +866,22 @@ def privLevel_to_str (p : Privilege) : SailM String := do
   | VirtualSupervisor => (pure "VS")
   | Machine => (pure "M")
 
-def accessType_to_str (a : (MemoryAccessType Unit)) : String :=
-  match a with
-  | .Load _ => "R"
-  | .Store _ => "W"
-  | .LoadStore (_, _) => "RW"
+def mem_payload_str_forwards (arg_ : mem_payload) : String :=
+  match arg_ with
+  | Data => ""
+
+def accessType_to_str (access : (MemoryAccessType mem_payload)) : String :=
+  match access with
+  | .Load p => (HAppend.hAppend "R" (mem_payload_str_forwards p))
+  | .LoadReserved p => (HAppend.hAppend "R" (mem_payload_str_forwards p))
+  | .Store p => (HAppend.hAppend "W" (mem_payload_str_forwards p))
+  | .StoreConditional p => (HAppend.hAppend "W" (mem_payload_str_forwards p))
+  | .Atomic (_, lp, sp) =>
+    (HAppend.hAppend "R"
+      (HAppend.hAppend (mem_payload_str_forwards lp)
+        (HAppend.hAppend "W" (mem_payload_str_forwards sp))))
   | .InstructionFetch () => "X"
+  | .CacheAccess _ => "C"
 
 def atomic_support_str_backwards (arg_ : String) : SailM AtomicSupport := do
   match arg_ with
@@ -893,6 +1041,26 @@ def csr_name_map_forwards (arg_ : (BitVec 12)) : SailM String := do
   | 0x721 => (pure "mcyclecfgh")
   | 0x322 => (pure "minstretcfg")
   | 0x722 => (pure "minstretcfgh")
+  | 0x30C => (pure "mstateen0")
+  | 0x30D => (pure "mstateen1")
+  | 0x30E => (pure "mstateen2")
+  | 0x30F => (pure "mstateen3")
+  | 0x31C => (pure "mstateen0h")
+  | 0x31D => (pure "mstateen1h")
+  | 0x31E => (pure "mstateen2h")
+  | 0x31F => (pure "mstateen3h")
+  | 0x60C => (pure "hstateen0")
+  | 0x60D => (pure "hstateen1")
+  | 0x60E => (pure "hstateen2")
+  | 0x60F => (pure "hstateen3")
+  | 0x61C => (pure "hstateen0h")
+  | 0x61D => (pure "hstateen1h")
+  | 0x61E => (pure "hstateen2h")
+  | 0x61F => (pure "hstateen3h")
+  | 0x10C => (pure "sstateen0")
+  | 0x10D => (pure "sstateen1")
+  | 0x10E => (pure "sstateen2")
+  | 0x10F => (pure "sstateen3")
   | 0x180 => (pure "satp")
   | 0x015 => (pure "seed")
   | 0xC03 => (pure "hpmcounter3")
@@ -1082,6 +1250,7 @@ def csr_name_map_forwards (arg_ : (BitVec 12)) : SailM String := do
   | 0xB02 => (pure "minstret")
   | 0xB80 => (pure "mcycleh")
   | 0xB82 => (pure "minstreth")
+  | 0x181 => (pure "srmcfg")
   | reg => (hex_bits_12_forwards reg)
 
 def csr_name (csr : (BitVec 12)) : SailM String := do
@@ -1098,7 +1267,7 @@ def exceptionType_to_str (e : ExceptionType) : String :=
   | .E_SAMO_Access_Fault () => "store/amo-access-fault"
   | .E_U_EnvCall () => "u-call"
   | .E_S_EnvCall () => "s-call"
-  | .E_Reserved_10 () => "reserved-0"
+  | .E_VS_EnvCall () => "vs-call"
   | .E_M_EnvCall () => "m-call"
   | .E_Fetch_Page_Fault () => "fetch-page-fault"
   | .E_Load_Page_Fault () => "load-page-fault"
@@ -1107,6 +1276,11 @@ def exceptionType_to_str (e : ExceptionType) : String :=
   | .E_Reserved_16 () => "reserved-2"
   | .E_Reserved_17 () => "reserved-3"
   | .E_Software_Check () => "software-check-fault"
+  | .E_Reserved_19 () => "reserved-19"
+  | .E_Fetch_GPage_Fault () => "fetch-guest-page-fault"
+  | .E_Load_GPage_Fault () => "load-guest-page-fault"
+  | .E_Virtual_Instr () => "virtual-instruction"
+  | .E_SAMO_GPage_Fault () => "store/amo-guest-page-fault"
   | .E_Breakpoint Brk_Software => "software-breakpoint"
   | .E_Breakpoint Brk_Hardware => "hardware-breakpoint"
   | .E_Extension e => (ext_exc_type_to_str e)
@@ -1123,6 +1297,11 @@ def amo_mnemonic_forwards (arg_ : amoop) : String :=
   | AMOMINU => "amominu"
   | AMOMAXU => "amomaxu"
   | AMOCAS => "amocas"
+
+def bitype_mnemonic_forwards (arg_ : biop) : String :=
+  match arg_ with
+  | BEQI => "beqi"
+  | BNEI => "bnei"
 
 def btype_mnemonic_forwards (arg_ : bop) : String :=
   match arg_ with
@@ -1688,14 +1867,7 @@ def itype_mnemonic_forwards (arg_ : iop) : String :=
   | ORI => "ori"
   | ANDI => "andi"
 
-def maybe_aqrl_forwards (arg_ : (Bool × Bool)) : String :=
-  match arg_ with
-  | (true, true) => ".aqrl"
-  | (true, false) => ".aq"
-  | (false, true) => ".rl"
-  | (false, false) => ""
-
-/-- Type quantifiers: k_ex609928_ : Bool -/
+/-- Type quantifiers: k_ex644588_ : Bool -/
 def maybe_u_forwards (arg_ : Bool) : String :=
   match arg_ with
   | true => "u"
@@ -1925,6 +2097,11 @@ def utype_mnemonic_forwards (arg_ : uop) : String :=
   match arg_ with
   | LUI => "lui"
   | AUIPC => "auipc"
+
+def vabd_mnemonic_forwards (arg_ : zvabd_vabd_func6) : String :=
+  match arg_ with
+  | VV_VABD => "vabd.vv"
+  | VV_VABDU => "vabdu.vv"
 
 def vaesdf_mnemonic_forwards (arg_ : zvk_vaesdf_funct6) : String :=
   match arg_ with
@@ -2190,6 +2367,11 @@ def vvtype_mnemonic_forwards (arg_ : vvfunct6) : String :=
   | VV_VMIN => "vmin.vv"
   | VV_VMAXU => "vmaxu.vv"
   | VV_VMAX => "vmax.vv"
+
+def vwabda_mnemonic_forwards (arg_ : zvabd_vwabda_func6) : String :=
+  match arg_ with
+  | VV_VWABDA => "vwabda.vv"
+  | VV_VWABDAU => "vwabdau.vv"
 
 def vxcmptype_mnemonic_forwards (arg_ : vxcmpfunct6) : String :=
   match arg_ with
@@ -4866,6 +5048,30 @@ def assembly_forwards (arg_ : instruction) : SailM String := do
             (String.append (sep_forwards ())
               (String.append (vreg_name_forwards vs2)
                 (String.append (sep_forwards ()) (String.append (← (hex_bits_5_forwards uimm)) ""))))))))
+  | .VABS_V (vm, vs2, vd) =>
+    (pure (String.append "vabs.v"
+        (String.append (spc_forwards ())
+          (String.append (vreg_name_forwards vd)
+            (String.append (sep_forwards ())
+              (String.append (vreg_name_forwards vs2) (String.append (maybe_vmask_backwards vm) "")))))))
+  | .ZVABDTYPE (funct6, vm, vs2, vs1, vd) =>
+    (pure (String.append (vabd_mnemonic_forwards funct6)
+        (String.append (spc_forwards ())
+          (String.append (vreg_name_forwards vd)
+            (String.append (sep_forwards ())
+              (String.append (vreg_name_forwards vs2)
+                (String.append (sep_forwards ())
+                  (String.append (vreg_name_forwards vs1)
+                    (String.append (maybe_vmask_backwards vm) "")))))))))
+  | .ZVWABDATYPE (funct6, vm, vs2, vs1, vd) =>
+    (pure (String.append (vwabda_mnemonic_forwards funct6)
+        (String.append (spc_forwards ())
+          (String.append (vreg_name_forwards vd)
+            (String.append (sep_forwards ())
+              (String.append (vreg_name_forwards vs2)
+                (String.append (sep_forwards ())
+                  (String.append (vreg_name_forwards vs1)
+                    (String.append (maybe_vmask_backwards vm) "")))))))))
   | .CSRImm (csr, imm, rd, op) =>
     (pure (String.append (csr_mnemonic_forwards op)
         (String.append "i"
@@ -4905,6 +5111,29 @@ def assembly_forwards (arg_ : instruction) : SailM String := do
             (String.append (opt_spc_forwards ())
               (String.append (← (reg_name_forwards rs1))
                 (String.append (opt_spc_forwards ()) (String.append ")" ""))))))))
+  | .BITYPE (imm, 0b00000, rs1, op) =>
+    (pure (String.append (bitype_mnemonic_forwards op)
+        (String.append (spc_forwards ())
+          (String.append (← (reg_name_forwards rs1))
+            (String.append (sep_forwards ())
+              (String.append "-1"
+                (String.append (sep_forwards ())
+                  (String.append (← (hex_bits_signed_13_forwards imm)) ""))))))))
+  | .BITYPE (imm, cimm, rs1, op) =>
+    (do
+      if ((cimm != 0b00000#5) : Bool)
+      then
+        (pure (String.append (bitype_mnemonic_forwards op)
+            (String.append (spc_forwards ())
+              (String.append (← (reg_name_forwards rs1))
+                (String.append (sep_forwards ())
+                  (String.append (← (hex_bits_5_forwards cimm))
+                    (String.append (sep_forwards ())
+                      (String.append (← (hex_bits_signed_13_forwards imm)) ""))))))))
+      else
+        (do
+          assert false "Pattern match failure at unknown location"
+          throw Error.Exit))
   | .ZICBOZ rs1 =>
     (pure (String.append "cbo.zero"
         (String.append (spc_forwards ())
@@ -5391,6 +5620,9 @@ def assembly_forwards_matches (arg_ : instruction) : Bool :=
   | .ZVKSHA2TYPE (funct6, vs2, vs1, vd) => true
   | .VSM3ME_VV (vs2, vs1, vd) => true
   | .VSM3C_VI (vs2, uimm, vd) => true
+  | .VABS_V (vm, vs2, vd) => true
+  | .ZVABDTYPE (funct6, vm, vs2, vs1, vd) => true
+  | .ZVWABDATYPE (funct6, vm, vs2, vs1, vd) => true
   | .CSRImm (csr, imm, rd, op) => true
   | .CSRReg (csr, rs1, rd, op) => true
   | .SINVAL_VMA (rs1, rs2) => true
@@ -5400,6 +5632,11 @@ def assembly_forwards_matches (arg_ : instruction) : Bool :=
   | .WRS WRS_NTO => true
   | .ZICOND_RTYPE (rs2, rs1, rd, op) => true
   | .ZICBOM (cbop, rs1) => true
+  | .BITYPE (imm, 0b00000, rs1, op) => true
+  | .BITYPE (imm, cimm, rs1, op) =>
+    (if ((cimm != 0b00000#5) : Bool)
+    then true
+    else false)
   | .ZICBOZ rs1 => true
   | .FENCEI (0x000, rs, rd) =>
     (if (((rs == zreg) && (rd == zreg)) : Bool)
@@ -5429,8 +5666,19 @@ def amo_encoding_valid (width : Nat) (op : amoop) (typ_2 : regidx) (typ_3 : regi
         if ((width <b 4) : Bool)
         then (currentlyEnabled Ext_Zabha)
         else
-          (pure ((width ≤b xlen_bytes) || ((op == AMOCAS) && ((width ≤b (xlen_bytes *i 2)) && (((BitVec.access
-                        rs2 0) == 0#1) && ((BitVec.access rd 0) == 0#1)))))))))
+          (pure ((width ≤b xlen_bytes) || (((op == AMOCAS) && (width ≤b (xlen_bytes *i 2))) && (← do
+                  if ((((BitVec.access rs2 0) == 1#1) || ((BitVec.access rd 0) == 1#1)) : Bool)
+                  then
+                    (do
+                      match amocas_odd_register_reserved_behavior with
+                      | AMOCAS_Fatal =>
+                        (reserved_behavior
+                          (HAppend.hAppend "AMOCAS.D/Q used an odd-numbered register (rs2 = "
+                            (HAppend.hAppend (Int.repr (BitVec.toNatInt rs2))
+                              (HAppend.hAppend ", rd = "
+                                (HAppend.hAppend (Int.repr (BitVec.toNatInt rd)) ").")))))
+                      | AMOCAS_Illegal => (pure false))
+                  else (pure true))))))))
 
 def encdec_amoop_forwards (arg_ : amoop) : (BitVec 5) :=
   match arg_ with
@@ -5444,6 +5692,11 @@ def encdec_amoop_forwards (arg_ : amoop) : (BitVec 5) :=
   | AMOMINU => 0b11000#5
   | AMOMAXU => 0b11100#5
   | AMOCAS => 0b00101#5
+
+def encdec_biop_forwards (arg_ : biop) : (BitVec 3) :=
+  match arg_ with
+  | BEQI => 0b010#3
+  | BNEI => 0b011#3
 
 def encdec_bop_forwards (arg_ : bop) : (BitVec 3) :=
   match arg_ with
@@ -6047,6 +6300,16 @@ def encdec_zicondop_forwards (arg_ : zicondop) : (BitVec 3) :=
   | CZERO_EQZ => 0b101#3
   | CZERO_NEZ => 0b111#3
 
+def encdec_zvabd_vabd_func6_forwards (arg_ : zvabd_vabd_func6) : (BitVec 6) :=
+  match arg_ with
+  | VV_VABD => 0b010001#6
+  | VV_VABDU => 0b010011#6
+
+def encdec_zvabd_vwabda_func6_forwards (arg_ : zvabd_vwabda_func6) : (BitVec 6) :=
+  match arg_ with
+  | VV_VWABDA => 0b010101#6
+  | VV_VWABDAU => 0b010110#6
+
 /-- Type quantifiers: width : Nat, width ∈ {1, 2, 4, 8} -/
 def float_load_store_width_supported (width : Nat) : SailM Bool := do
   match width with
@@ -6120,13 +6383,20 @@ def validDoubleRegs {n : _} (regs : (Vector fregidx n)) : SailM Bool := SailME.r
         let () := loop_vars
         loop_vars ← do
           if (((BitVec.access (fregidx_bits (GetElem?.getElem! regs i)) 0) == 1#1) : Bool)
-          then SailME.throw (false : Bool)
+          then
+            (do
+              match rv32zdinx_odd_register_reserved_behavior with
+              | Zdinx_Fatal =>
+                (reserved_behavior
+                  (HAppend.hAppend "RV32Zdinx used odd-numbered register "
+                    (Int.repr (BitVec.toNatInt (fregidx_bits (GetElem?.getElem! regs i))))))
+              | Zdinx_Illegal => SailME.throw (false : Bool))
           else (pure ())
       (pure loop_vars))
   else (pure ())
   (pure true)
 
-/-- Type quantifiers: k_ex611038_ : Bool, width : Nat, width ∈ {1, 2, 4, 8} -/
+/-- Type quantifiers: k_ex645749_ : Bool, width : Nat, width ∈ {1, 2, 4, 8} -/
 def valid_load_encdec (width : Nat) (is_unsigned : Bool) : Bool :=
   ((width <b xlen_bytes) || ((not is_unsigned) && (width ≤b xlen_bytes)))
 
@@ -6214,6 +6484,10 @@ def valid_widening_fp_conversion (cvt : vfwunary0) : SailM Bool := do
     (pure (((← (currentlyEnabled Ext_Zvfh)) && (← do
             (pure ((← (get_sew ())) == 16)))) || ((← (currentlyEnabled Ext_Zve64f)) && (← do
             (pure ((← (get_sew ())) == 32))))))
+
+/-- Type quantifiers: sew : Nat, sew ∈ {8, 16, 32, 64} -/
+def valid_zvabd_sew (sew : Nat) : Bool :=
+  ((sew == 8) || (sew == 16))
 
 def vext_vs1_forwards (arg_ : vextfunct6) : (BitVec 5) :=
   match arg_ with
@@ -6414,7 +6688,7 @@ noncomputable def encdec_forwards (arg_ : instruction) : SailM (BitVec 32) := do
     (do
       if ((valid_load_encdec width is_unsigned) : Bool)
       then
-        (pure ((imm : (BitVec 12)) ++ ((encdec_reg_forwards rs1) ++ ((bool_bits_forwards is_unsigned) ++ ((width_enc_forwards
+        (pure ((imm : (BitVec 12)) ++ ((encdec_reg_forwards rs1) ++ ((bool_bit_forwards is_unsigned) ++ ((width_enc_forwards
                     width) ++ ((encdec_reg_forwards rd) ++ 0b0000011#7))))))
       else
         (do
@@ -6547,7 +6821,7 @@ noncomputable def encdec_forwards (arg_ : instruction) : SailM (BitVec 32) := do
     (do
       if ((← (amo_encoding_valid size op rs2 rd)) : Bool)
       then
-        (pure ((encdec_amoop_forwards op) ++ ((bool_bits_forwards aq) ++ ((bool_bits_forwards rl) ++ ((encdec_reg_forwards
+        (pure ((encdec_amoop_forwards op) ++ ((bool_bit_forwards aq) ++ ((bool_bit_forwards rl) ++ ((encdec_reg_forwards
                     rs2) ++ ((encdec_reg_forwards rs1) ++ ((width_enc_wide_forwards size) ++ ((encdec_reg_forwards
                           rd) ++ 0b0101111#7))))))))
       else
@@ -6558,7 +6832,7 @@ noncomputable def encdec_forwards (arg_ : instruction) : SailM (BitVec 32) := do
     (do
       if (((← (currentlyEnabled Ext_Zalrsc)) && (lrsc_width_valid width)) : Bool)
       then
-        (pure (0b00010#5 ++ ((bool_bits_forwards aq) ++ ((bool_bits_forwards rl) ++ (0b00000#5 ++ ((encdec_reg_forwards
+        (pure (0b00010#5 ++ ((bool_bit_forwards aq) ++ ((bool_bit_forwards rl) ++ (0b00000#5 ++ ((encdec_reg_forwards
                       rs1) ++ (0#1 ++ ((width_enc_forwards width) ++ ((encdec_reg_forwards rd) ++ 0b0101111#7)))))))))
       else
         (do
@@ -6568,7 +6842,7 @@ noncomputable def encdec_forwards (arg_ : instruction) : SailM (BitVec 32) := do
     (do
       if (((← (currentlyEnabled Ext_Zalrsc)) && (lrsc_width_valid width)) : Bool)
       then
-        (pure (0b00011#5 ++ ((bool_bits_forwards aq) ++ ((bool_bits_forwards rl) ++ ((encdec_reg_forwards
+        (pure (0b00011#5 ++ ((bool_bit_forwards aq) ++ ((bool_bit_forwards rl) ++ ((encdec_reg_forwards
                     rs2) ++ ((encdec_reg_forwards rs1) ++ (0#1 ++ ((width_enc_forwards width) ++ ((encdec_reg_forwards
                             rd) ++ 0b0101111#7)))))))))
       else
@@ -6589,7 +6863,7 @@ noncomputable def encdec_forwards (arg_ : instruction) : SailM (BitVec 32) := do
     (do
       if ((← (currentlyEnabled Ext_M)) : Bool)
       then
-        (pure (0b0000001#7 ++ ((encdec_reg_forwards rs2) ++ ((encdec_reg_forwards rs1) ++ (0b10#2 ++ ((bool_bits_forwards
+        (pure (0b0000001#7 ++ ((encdec_reg_forwards rs2) ++ ((encdec_reg_forwards rs1) ++ (0b10#2 ++ ((bool_bit_forwards
                       is_unsigned) ++ ((encdec_reg_forwards rd) ++ 0b0110011#7)))))))
       else
         (do
@@ -6599,7 +6873,7 @@ noncomputable def encdec_forwards (arg_ : instruction) : SailM (BitVec 32) := do
     (do
       if ((← (currentlyEnabled Ext_M)) : Bool)
       then
-        (pure (0b0000001#7 ++ ((encdec_reg_forwards rs2) ++ ((encdec_reg_forwards rs1) ++ (0b11#2 ++ ((bool_bits_forwards
+        (pure (0b0000001#7 ++ ((encdec_reg_forwards rs2) ++ ((encdec_reg_forwards rs1) ++ (0b11#2 ++ ((bool_bit_forwards
                       is_unsigned) ++ ((encdec_reg_forwards rd) ++ 0b0110011#7)))))))
       else
         (do
@@ -6619,7 +6893,7 @@ noncomputable def encdec_forwards (arg_ : instruction) : SailM (BitVec 32) := do
     (do
       if (((xlen == 64) && (← (currentlyEnabled Ext_M))) : Bool)
       then
-        (pure (0b0000001#7 ++ ((encdec_reg_forwards rs2) ++ ((encdec_reg_forwards rs1) ++ (0b10#2 ++ ((bool_bits_forwards
+        (pure (0b0000001#7 ++ ((encdec_reg_forwards rs2) ++ ((encdec_reg_forwards rs1) ++ (0b10#2 ++ ((bool_bit_forwards
                       is_unsigned) ++ ((encdec_reg_forwards rd) ++ 0b0111011#7)))))))
       else
         (do
@@ -6629,7 +6903,7 @@ noncomputable def encdec_forwards (arg_ : instruction) : SailM (BitVec 32) := do
     (do
       if (((xlen == 64) && (← (currentlyEnabled Ext_M))) : Bool)
       then
-        (pure (0b0000001#7 ++ ((encdec_reg_forwards rs2) ++ ((encdec_reg_forwards rs1) ++ (0b11#2 ++ ((bool_bits_forwards
+        (pure (0b0000001#7 ++ ((encdec_reg_forwards rs2) ++ ((encdec_reg_forwards rs1) ++ (0b11#2 ++ ((bool_bit_forwards
                       is_unsigned) ++ ((encdec_reg_forwards rd) ++ 0b0111011#7)))))))
       else
         (do
@@ -10077,6 +10351,38 @@ noncomputable def encdec_forwards (arg_ : instruction) : SailM (BitVec 32) := do
         (do
           assert false "Pattern match failure at unknown location"
           throw Error.Exit))
+  | .VABS_V (vm, vs2, vd) =>
+    (do
+      if (((← (currentlyEnabled Ext_Zvabd)) && (← do
+             (pure (((← (get_sew ())) ≤b 32) || ((← (currentlyEnabled Ext_Zve64x)) && (← do
+                     (pure ((← (get_sew ())) ≤b 64)))))))) : Bool)
+      then
+        (pure (0b010010#6 ++ ((vm : (BitVec 1)) ++ ((encdec_vreg_forwards vs2) ++ (0b10000#5 ++ (0b010#3 ++ ((encdec_vreg_forwards
+                        vd) ++ 0b1010111#7)))))))
+      else
+        (do
+          assert false "Pattern match failure at unknown location"
+          throw Error.Exit))
+  | .ZVABDTYPE (funct6, vm, vs2, vs1, vd) =>
+    (do
+      if (((← (currentlyEnabled Ext_Zvabd)) && (valid_zvabd_sew (← (get_sew ())))) : Bool)
+      then
+        (pure ((encdec_zvabd_vabd_func6_forwards funct6) ++ ((vm : (BitVec 1)) ++ ((encdec_vreg_forwards
+                  vs2) ++ ((encdec_vreg_forwards vs1) ++ (0b010#3 ++ ((encdec_vreg_forwards vd) ++ 0b1010111#7)))))))
+      else
+        (do
+          assert false "Pattern match failure at unknown location"
+          throw Error.Exit))
+  | .ZVWABDATYPE (funct6, vm, vs2, vs1, vd) =>
+    (do
+      if (((← (currentlyEnabled Ext_Zvabd)) && (valid_zvabd_sew (← (get_sew ())))) : Bool)
+      then
+        (pure ((encdec_zvabd_vwabda_func6_forwards funct6) ++ ((vm : (BitVec 1)) ++ ((encdec_vreg_forwards
+                  vs2) ++ ((encdec_vreg_forwards vs1) ++ (0b010#3 ++ ((encdec_vreg_forwards vd) ++ 0b1010111#7)))))))
+      else
+        (do
+          assert false "Pattern match failure at unknown location"
+          throw Error.Exit))
   | .CSRReg (csr, rs1, rd, op) =>
     (do
       if ((← (currentlyEnabled Ext_Zicsr)) : Bool)
@@ -10148,6 +10454,19 @@ noncomputable def encdec_forwards (arg_ : instruction) : SailM (BitVec 32) := do
       if ((← (currentlyEnabled Ext_Zicbom)) : Bool)
       then
         (pure ((encdec_cbop_forwards cbop) ++ ((encdec_reg_forwards rs1) ++ (0b010#3 ++ (0b00000#5 ++ 0b0001111#7)))))
+      else
+        (do
+          assert false "Pattern match failure at unknown location"
+          throw Error.Exit))
+  | .BITYPE (v__18, cimm, rs1, op) =>
+    (do
+      if (((← (currentlyEnabled Ext_Zibi)) && ((Sail.BitVec.extractLsb v__18 0 0) == (0#1 : (BitVec 1)))) : Bool)
+      then
+        (let imm := (Sail.BitVec.extractLsb v__18 12 1)
+        let imm := (Sail.BitVec.extractLsb v__18 12 1)
+        (pure ((Sail.BitVec.extractLsb imm 11 11) ++ ((Sail.BitVec.extractLsb imm 9 4) ++ ((cimm : (BitVec 5)) ++ ((encdec_reg_forwards
+                    rs1) ++ ((encdec_biop_forwards op) ++ ((Sail.BitVec.extractLsb imm 3 0) ++ ((Sail.BitVec.extractLsb
+                          imm 10 10) ++ 0b1100011#7)))))))))
       else
         (do
           assert false "Pattern match failure at unknown location"
@@ -10227,27 +10546,27 @@ noncomputable def encdec_forwards (arg_ : instruction) : SailM (BitVec 32) := do
         (do
           assert false "Pattern match failure at unknown location"
           throw Error.Exit))
-  | .ZIMOP_MOP_R (v__18, rs1, rd) =>
+  | .ZIMOP_MOP_R (v__20, rs1, rd) =>
     (do
       if ((← (currentlyEnabled Ext_Zimop)) : Bool)
       then
-        (let mop_30 : (BitVec 1) := (Sail.BitVec.extractLsb v__18 4 4)
-        let mop_30 : (BitVec 1) := (Sail.BitVec.extractLsb v__18 4 4)
-        let mop_27_26 : (BitVec 2) := (Sail.BitVec.extractLsb v__18 3 2)
-        let mop_21_20 : (BitVec 2) := (Sail.BitVec.extractLsb v__18 1 0)
+        (let mop_30 : (BitVec 1) := (Sail.BitVec.extractLsb v__20 4 4)
+        let mop_30 : (BitVec 1) := (Sail.BitVec.extractLsb v__20 4 4)
+        let mop_27_26 : (BitVec 2) := (Sail.BitVec.extractLsb v__20 3 2)
+        let mop_21_20 : (BitVec 2) := (Sail.BitVec.extractLsb v__20 1 0)
         (pure (1#1 ++ ((mop_30 : (BitVec 1)) ++ (0b00#2 ++ ((mop_27_26 : (BitVec 2)) ++ (0b0111#4 ++ ((mop_21_20 : (BitVec 2)) ++ ((encdec_reg_forwards
                           rs1) ++ (0b100#3 ++ ((encdec_reg_forwards rd) ++ 0b1110011#7)))))))))))
       else
         (do
           assert false "Pattern match failure at unknown location"
           throw Error.Exit))
-  | .ZIMOP_MOP_RR (v__19, rs2, rs1, rd) =>
+  | .ZIMOP_MOP_RR (v__21, rs2, rs1, rd) =>
     (do
       if ((← (currentlyEnabled Ext_Zimop)) : Bool)
       then
-        (let mop_30 : (BitVec 1) := (Sail.BitVec.extractLsb v__19 2 2)
-        let mop_30 : (BitVec 1) := (Sail.BitVec.extractLsb v__19 2 2)
-        let mop_27_26 : (BitVec 2) := (Sail.BitVec.extractLsb v__19 1 0)
+        (let mop_30 : (BitVec 1) := (Sail.BitVec.extractLsb v__21 2 2)
+        let mop_30 : (BitVec 1) := (Sail.BitVec.extractLsb v__21 2 2)
+        let mop_27_26 : (BitVec 2) := (Sail.BitVec.extractLsb v__21 1 0)
         (pure (1#1 ++ ((mop_30 : (BitVec 1)) ++ (0b00#2 ++ ((mop_27_26 : (BitVec 2)) ++ (1#1 ++ ((encdec_reg_forwards
                         rs2) ++ ((encdec_reg_forwards rs1) ++ (0b100#3 ++ ((encdec_reg_forwards rd) ++ 0b1110011#7)))))))))))
       else
@@ -10267,15 +10586,20 @@ def instruction_to_str (insn : instruction) : SailM String := do
 
 def interruptType_to_str (i : InterruptType) : String :=
   match i with
-  | I_U_Software => "user-software-interrupt"
+  | I_Reserved_0 => "reserved-interrupt-0"
   | I_S_Software => "supervisor-software-interrupt"
+  | I_VS_Software => "virtual-supervisor-software-interrupt"
   | I_M_Software => "machine-software-interrupt"
-  | I_U_Timer => "user-timer-interrupt"
+  | I_Reserved_4 => "reserved-interrupt-4"
   | I_S_Timer => "supervisor-timer-interrupt"
+  | I_VS_Timer => "virtual-supervisor-timer-interrupt"
   | I_M_Timer => "machine-timer-interrupt"
-  | I_U_External => "user-external-interrupt"
+  | I_Reserved_8 => "reserved-interrupt-8"
   | I_S_External => "supervisor-external-interrupt"
+  | I_VS_External => "virtual-supervisor-external-interrupt"
   | I_M_External => "machine-external-interrupt"
+  | I_SG_External => "supervisor guest-external-interrupt"
+  | I_COF => "counter-overflow interrupt"
 
 def misaligned_fault_str_backwards (arg_ : String) : SailM misaligned_fault := do
   match arg_ with
@@ -10383,6 +10707,29 @@ def wait_name_forwards (arg_ : WaitReason) : String :=
   | WAIT_WRS_STO => "WAIT-WRS-STO"
   | WAIT_WRS_NTO => "WAIT-WRS-NTO"
 
+/-- Type quantifiers: k_a : Type -/
+def is_load_store (access : (MemoryAccessType k_a)) : Bool :=
+  match access with
+  | .Load _ => true
+  | .Store _ => true
+  | .LoadReserved _ => true
+  | .StoreConditional _ => true
+  | .Atomic _ => true
+  | .InstructionFetch _ => false
+  | .CacheAccess _ => true
+
+/-- Type quantifiers: k_a : Type -/
+def is_prefetch_access (access : (MemoryAccessType k_a)) : Bool :=
+  match access with
+  | .CacheAccess (.CB_prefetch _) => true
+  | _ => false
+
+/-- Type quantifiers: k_a : Type -/
+def is_store_conditional (access : (MemoryAccessType k_a)) : Bool :=
+  match access with
+  | .StoreConditional _ => true
+  | _ => false
+
 def undefined_CSRAccessType (_ : Unit) : SailM CSRAccessType := do
   (internal_pick [CSRRead, CSRWrite, CSRReadWrite])
 
@@ -10399,66 +10746,78 @@ def num_of_CSRAccessType (arg_ : CSRAccessType) : Int :=
   | CSRWrite => 1
   | CSRReadWrite => 2
 
-/-- Type quantifiers: k_a : Type -/
-def is_load_store (ac : (MemoryAccessType k_a)) : Bool :=
-  match ac with
-  | .Load _ => true
-  | .Store _ => true
-  | .LoadStore _ => true
-  | .InstructionFetch _ => false
-
 def undefined_InterruptType (_ : Unit) : SailM InterruptType := do
   (internal_pick
-    [I_U_Software, I_S_Software, I_M_Software, I_U_Timer, I_S_Timer, I_M_Timer, I_U_External, I_S_External, I_M_External])
+    [I_Reserved_0, I_S_Software, I_VS_Software, I_M_Software, I_Reserved_4, I_S_Timer, I_VS_Timer, I_M_Timer, I_Reserved_8, I_S_External, I_VS_External, I_M_External, I_SG_External, I_COF])
 
-/-- Type quantifiers: arg_ : Nat, 0 ≤ arg_ ∧ arg_ ≤ 8 -/
+/-- Type quantifiers: arg_ : Nat, 0 ≤ arg_ ∧ arg_ ≤ 13 -/
 def InterruptType_of_num (arg_ : Nat) : InterruptType :=
   match arg_ with
-  | 0 => I_U_Software
+  | 0 => I_Reserved_0
   | 1 => I_S_Software
-  | 2 => I_M_Software
-  | 3 => I_U_Timer
-  | 4 => I_S_Timer
-  | 5 => I_M_Timer
-  | 6 => I_U_External
-  | 7 => I_S_External
-  | _ => I_M_External
+  | 2 => I_VS_Software
+  | 3 => I_M_Software
+  | 4 => I_Reserved_4
+  | 5 => I_S_Timer
+  | 6 => I_VS_Timer
+  | 7 => I_M_Timer
+  | 8 => I_Reserved_8
+  | 9 => I_S_External
+  | 10 => I_VS_External
+  | 11 => I_M_External
+  | 12 => I_SG_External
+  | _ => I_COF
 
 def num_of_InterruptType (arg_ : InterruptType) : Int :=
   match arg_ with
-  | I_U_Software => 0
+  | I_Reserved_0 => 0
   | I_S_Software => 1
-  | I_M_Software => 2
-  | I_U_Timer => 3
-  | I_S_Timer => 4
-  | I_M_Timer => 5
-  | I_U_External => 6
-  | I_S_External => 7
-  | I_M_External => 8
+  | I_VS_Software => 2
+  | I_M_Software => 3
+  | I_Reserved_4 => 4
+  | I_S_Timer => 5
+  | I_VS_Timer => 6
+  | I_M_Timer => 7
+  | I_Reserved_8 => 8
+  | I_S_External => 9
+  | I_VS_External => 10
+  | I_M_External => 11
+  | I_SG_External => 12
+  | I_COF => 13
 
 def interruptType_bits_forwards (arg_ : InterruptType) : (BitVec 6) :=
   match arg_ with
-  | I_U_Software => 0b000000#6
+  | I_Reserved_0 => 0b000000#6
   | I_S_Software => 0b000001#6
+  | I_VS_Software => 0b000010#6
   | I_M_Software => 0b000011#6
-  | I_U_Timer => 0b000100#6
+  | I_Reserved_4 => 0b000100#6
   | I_S_Timer => 0b000101#6
+  | I_VS_Timer => 0b000110#6
   | I_M_Timer => 0b000111#6
-  | I_U_External => 0b001000#6
+  | I_Reserved_8 => 0b001000#6
   | I_S_External => 0b001001#6
+  | I_VS_External => 0b001010#6
   | I_M_External => 0b001011#6
+  | I_SG_External => 0b001100#6
+  | I_COF => 0b001101#6
 
 def interruptType_bits_backwards (arg_ : (BitVec 6)) : SailM InterruptType := do
   match arg_ with
-  | 0b000000 => (pure I_U_Software)
+  | 0b000000 => (pure I_Reserved_0)
   | 0b000001 => (pure I_S_Software)
+  | 0b000010 => (pure I_VS_Software)
   | 0b000011 => (pure I_M_Software)
-  | 0b000100 => (pure I_U_Timer)
+  | 0b000100 => (pure I_Reserved_4)
   | 0b000101 => (pure I_S_Timer)
+  | 0b000110 => (pure I_VS_Timer)
   | 0b000111 => (pure I_M_Timer)
-  | 0b001000 => (pure I_U_External)
+  | 0b001000 => (pure I_Reserved_8)
   | 0b001001 => (pure I_S_External)
+  | 0b001010 => (pure I_VS_External)
   | 0b001011 => (pure I_M_External)
+  | 0b001100 => (pure I_SG_External)
+  | 0b001101 => (pure I_COF)
   | _ =>
     (do
       assert false "Pattern match failure at unknown location"
@@ -10466,27 +10825,37 @@ def interruptType_bits_backwards (arg_ : (BitVec 6)) : SailM InterruptType := do
 
 def interruptType_bits_forwards_matches (arg_ : InterruptType) : Bool :=
   match arg_ with
-  | I_U_Software => true
+  | I_Reserved_0 => true
   | I_S_Software => true
+  | I_VS_Software => true
   | I_M_Software => true
-  | I_U_Timer => true
+  | I_Reserved_4 => true
   | I_S_Timer => true
+  | I_VS_Timer => true
   | I_M_Timer => true
-  | I_U_External => true
+  | I_Reserved_8 => true
   | I_S_External => true
+  | I_VS_External => true
   | I_M_External => true
+  | I_SG_External => true
+  | I_COF => true
 
 def interruptType_bits_backwards_matches (arg_ : (BitVec 6)) : Bool :=
   match arg_ with
   | 0b000000 => true
   | 0b000001 => true
+  | 0b000010 => true
   | 0b000011 => true
   | 0b000100 => true
   | 0b000101 => true
+  | 0b000110 => true
   | 0b000111 => true
   | 0b001000 => true
   | 0b001001 => true
+  | 0b001010 => true
   | 0b001011 => true
+  | 0b001100 => true
+  | 0b001101 => true
   | _ => false
 
 def undefined_breakpoint_cause (_ : Unit) : SailM breakpoint_cause := do
@@ -10514,7 +10883,7 @@ def exceptionType_bits_forwards (arg_ : ExceptionType) : (BitVec 6) :=
   | .E_SAMO_Access_Fault () => 0b000111#6
   | .E_U_EnvCall () => 0b001000#6
   | .E_S_EnvCall () => 0b001001#6
-  | .E_Reserved_10 () => 0b001010#6
+  | .E_VS_EnvCall () => 0b001010#6
   | .E_M_EnvCall () => 0b001011#6
   | .E_Fetch_Page_Fault () => 0b001100#6
   | .E_Load_Page_Fault () => 0b001101#6
@@ -10523,6 +10892,11 @@ def exceptionType_bits_forwards (arg_ : ExceptionType) : (BitVec 6) :=
   | .E_Reserved_16 () => 0b010000#6
   | .E_Reserved_17 () => 0b010001#6
   | .E_Software_Check () => 0b010010#6
+  | .E_Reserved_19 () => 0b010011#6
+  | .E_Fetch_GPage_Fault () => 0b010100#6
+  | .E_Load_GPage_Fault () => 0b010101#6
+  | .E_Virtual_Instr () => 0b010110#6
+  | .E_SAMO_GPage_Fault () => 0b010111#6
   | .E_Breakpoint Brk_Software => 0b000011#6
   | .E_Breakpoint Brk_Hardware => 0b000011#6
   | .E_Extension e => (ext_exc_type_bits_forwards e)
@@ -10540,7 +10914,7 @@ def exceptionType_bits_backwards (arg_ : (BitVec 6)) : SailM ExceptionType := do
     | 0b000111 => (pure (some (E_SAMO_Access_Fault ())))
     | 0b001000 => (pure (some (E_U_EnvCall ())))
     | 0b001001 => (pure (some (E_S_EnvCall ())))
-    | 0b001010 => (pure (some (E_Reserved_10 ())))
+    | 0b001010 => (pure (some (E_VS_EnvCall ())))
     | 0b001011 => (pure (some (E_M_EnvCall ())))
     | 0b001100 => (pure (some (E_Fetch_Page_Fault ())))
     | 0b001101 => (pure (some (E_Load_Page_Fault ())))
@@ -10549,6 +10923,11 @@ def exceptionType_bits_backwards (arg_ : (BitVec 6)) : SailM ExceptionType := do
     | 0b010000 => (pure (some (E_Reserved_16 ())))
     | 0b010001 => (pure (some (E_Reserved_17 ())))
     | 0b010010 => (pure (some (E_Software_Check ())))
+    | 0b010011 => (pure (some (E_Reserved_19 ())))
+    | 0b010100 => (pure (some (E_Fetch_GPage_Fault ())))
+    | 0b010101 => (pure (some (E_Load_GPage_Fault ())))
+    | 0b010110 => (pure (some (E_Virtual_Instr ())))
+    | 0b010111 => (pure (some (E_SAMO_GPage_Fault ())))
     | 0b000011 => (pure (some (E_Breakpoint Brk_Software)))
     | mapping0_ =>
       (do
@@ -10575,7 +10954,7 @@ def exceptionType_bits_forwards_matches (arg_ : ExceptionType) : Bool :=
   | .E_SAMO_Access_Fault () => true
   | .E_U_EnvCall () => true
   | .E_S_EnvCall () => true
-  | .E_Reserved_10 () => true
+  | .E_VS_EnvCall () => true
   | .E_M_EnvCall () => true
   | .E_Fetch_Page_Fault () => true
   | .E_Load_Page_Fault () => true
@@ -10584,6 +10963,11 @@ def exceptionType_bits_forwards_matches (arg_ : ExceptionType) : Bool :=
   | .E_Reserved_16 () => true
   | .E_Reserved_17 () => true
   | .E_Software_Check () => true
+  | .E_Reserved_19 () => true
+  | .E_Fetch_GPage_Fault () => true
+  | .E_Load_GPage_Fault () => true
+  | .E_Virtual_Instr () => true
+  | .E_SAMO_GPage_Fault () => true
   | .E_Breakpoint Brk_Software => true
   | .E_Breakpoint Brk_Hardware => true
   | .E_Extension e => true
@@ -10610,6 +10994,11 @@ def exceptionType_bits_backwards_matches (arg_ : (BitVec 6)) : SailM Bool := do
     | 0b010000 => (pure (some true))
     | 0b010001 => (pure (some true))
     | 0b010010 => (pure (some true))
+    | 0b010011 => (pure (some true))
+    | 0b010100 => (pure (some true))
+    | 0b010101 => (pure (some true))
+    | 0b010110 => (pure (some true))
+    | 0b010111 => (pure (some true))
     | 0b000011 => (pure (some true))
     | mapping0_ =>
       (do

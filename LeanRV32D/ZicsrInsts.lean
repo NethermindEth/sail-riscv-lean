@@ -9,6 +9,7 @@ import LeanRV32D.SysRegs
 import LeanRV32D.ExtRegs
 import LeanRV32D.SysExceptions
 import LeanRV32D.PmpRegs
+import LeanRV32D.StateenRegs
 import LeanRV32D.FdextRegs
 import LeanRV32D.VextRegs
 import LeanRV32D.Smcntrpmf
@@ -36,6 +37,8 @@ open zvk_vaesem_funct6
 open zvk_vaesef_funct6
 open zvk_vaesdm_funct6
 open zvk_vaesdf_funct6
+open zvabd_vwabda_func6
+open zvabd_vabd_func6
 open zicondop
 open xRET_type
 open wxfunct6
@@ -75,6 +78,7 @@ open vfnunary0
 open vextfunct6
 open vector_support
 open uop
+open stateen_bit
 open sopw
 open sop
 open seed_opst
@@ -105,6 +109,7 @@ open mvvmafunct6
 open mvvfunct6
 open mmfunct6
 open misaligned_fault
+open mem_payload
 open maskfunct3
 open landing_pad_expectation
 open iop
@@ -163,6 +168,7 @@ open cfregidx
 open cbop_zicbop
 open cbop_zicbom
 open cbie
+open cacheop
 open bropw_zbb
 open brop_zbs
 open brop_zbkb
@@ -170,9 +176,11 @@ open brop_zbb
 open breakpoint_cause
 open bop
 open biop_zbs
+open biop
 open barrier_kind
 open amoop
 open agtype
+open XenvcfgCbieReservedBehavior
 open WaitReason
 open VectorHalf
 open TrapVectorMode
@@ -184,7 +192,9 @@ open SWCheckCodes
 open SATPMode
 open Reservability
 open Register
+open RV32ZdinxOddRegisterReservedBehavior
 open Privilege
+open PmpWriteOnlyReservedBehavior
 open PmpAddrMatchType
 open PTW_Error
 open PTE_Check
@@ -193,6 +203,7 @@ open InterruptType
 open ISA_Format
 open HartState
 open FetchResult
+open FcsrRmReservedBehavior
 open Ext_DataAddr_Check
 open ExtStatus
 open ExecutionResult
@@ -200,6 +211,7 @@ open ExceptionType
 open CSRAccessType
 open AtomicSupport
 open Architecture
+open AmocasOddRegisterReservedBehavior
 
 def encdec_csrop_backwards (arg_ : (BitVec 2)) : SailM csrop := do
   match arg_ with
@@ -224,7 +236,7 @@ def encdec_csrop_backwards_matches (arg_ : (BitVec 2)) : Bool :=
   | 0b11 => true
   | _ => false
 
-/-- Type quantifiers: k_ex628012_ : Bool, k_ex628011_ : Bool -/
+/-- Type quantifiers: k_ex662898_ : Bool, k_ex662897_ : Bool -/
 def csr_access_type (op : csrop) (rd_is_x0 : Bool) (rs1_imm_is_zero : Bool) : CSRAccessType :=
   match (op, rd_is_x0, rs1_imm_is_zero) with
   | (CSRRW, true, _) => CSRWrite
@@ -341,46 +353,46 @@ def read_CSR (merge_var : (BitVec 12)) : SailM (BitVec 32) := do
   | 0x141 => (get_xepc Supervisor)
   | 0x305 => (get_mtvec ())
   | 0x341 => (get_xepc Machine)
-  | v__3772 =>
+  | v__3790 =>
     (do
-      if ((((Sail.BitVec.extractLsb v__3772 11 4) == (0x3A#8 : (BitVec 8))) && (let idx : (BitVec 4) :=
-             (Sail.BitVec.extractLsb v__3772 3 0)
+      if ((((Sail.BitVec.extractLsb v__3790 11 4) == (0x3A#8 : (BitVec 8))) && (let idx : (BitVec 4) :=
+             (Sail.BitVec.extractLsb v__3790 3 0)
            (((BitVec.access idx 0) == 0#1) || (xlen == 32)))) : Bool)
       then
         (do
-          let idx : (BitVec 4) := (Sail.BitVec.extractLsb v__3772 3 0)
+          let idx : (BitVec 4) := (Sail.BitVec.extractLsb v__3790 3 0)
           (pmpReadCfgReg (BitVec.toNatInt idx)))
       else
         (do
-          if (((Sail.BitVec.extractLsb v__3772 11 4) == (0x3B#8 : (BitVec 8))) : Bool)
+          if (((Sail.BitVec.extractLsb v__3790 11 4) == (0x3B#8 : (BitVec 8))) : Bool)
           then
             (do
-              let idx : (BitVec 4) := (Sail.BitVec.extractLsb v__3772 3 0)
+              let idx : (BitVec 4) := (Sail.BitVec.extractLsb v__3790 3 0)
               (pmpReadAddrReg (BitVec.toNatInt (0b00#2 ++ idx))))
           else
             (do
-              if (((Sail.BitVec.extractLsb v__3772 11 4) == (0x3C#8 : (BitVec 8))) : Bool)
+              if (((Sail.BitVec.extractLsb v__3790 11 4) == (0x3C#8 : (BitVec 8))) : Bool)
               then
                 (do
-                  let idx : (BitVec 4) := (Sail.BitVec.extractLsb v__3772 3 0)
+                  let idx : (BitVec 4) := (Sail.BitVec.extractLsb v__3790 3 0)
                   (pmpReadAddrReg (BitVec.toNatInt (0b01#2 ++ idx))))
               else
                 (do
-                  if (((Sail.BitVec.extractLsb v__3772 11 4) == (0x3D#8 : (BitVec 8))) : Bool)
+                  if (((Sail.BitVec.extractLsb v__3790 11 4) == (0x3D#8 : (BitVec 8))) : Bool)
                   then
                     (do
-                      let idx : (BitVec 4) := (Sail.BitVec.extractLsb v__3772 3 0)
+                      let idx : (BitVec 4) := (Sail.BitVec.extractLsb v__3790 3 0)
                       (pmpReadAddrReg (BitVec.toNatInt (0b10#2 ++ idx))))
                   else
                     (do
-                      if (((Sail.BitVec.extractLsb v__3772 11 4) == (0x3E#8 : (BitVec 8))) : Bool)
+                      if (((Sail.BitVec.extractLsb v__3790 11 4) == (0x3E#8 : (BitVec 8))) : Bool)
                       then
                         (do
-                          let idx : (BitVec 4) := (Sail.BitVec.extractLsb v__3772 3 0)
+                          let idx : (BitVec 4) := (Sail.BitVec.extractLsb v__3790 3 0)
                           (pmpReadAddrReg (BitVec.toNatInt (0b11#2 ++ idx))))
                       else
                         (do
-                          match v__3772 with
+                          match v__3790 with
                           | 0x001 =>
                             (pure (zero_extend (m := 32) (_get_Fcsr_FFLAGS (← readReg fcsr))))
                           | 0x002 =>
@@ -401,70 +413,130 @@ def read_CSR (merge_var : (BitVec 12)) : SailM (BitVec 32) := do
                           | 0x322 =>
                             (pure (Sail.BitVec.extractLsb (← readReg minstretcfg) (xlen -i 1) 0))
                           | 0x722 => (pure (Sail.BitVec.extractLsb (← readReg minstretcfg) 63 32))
+                          | 0x30C =>
+                            (pure (Sail.BitVec.extractLsb (← readReg mstateen0) (xlen -i 1) 0))
+                          | 0x30D =>
+                            (pure (Sail.BitVec.extractLsb (← readReg mstateen1) (xlen -i 1) 0))
+                          | 0x30E =>
+                            (pure (Sail.BitVec.extractLsb (← readReg mstateen2) (xlen -i 1) 0))
+                          | 0x30F =>
+                            (pure (Sail.BitVec.extractLsb (← readReg mstateen3) (xlen -i 1) 0))
+                          | 0x31C => (pure (Sail.BitVec.extractLsb (← readReg mstateen0) 63 32))
+                          | 0x31D => (pure (Sail.BitVec.extractLsb (← readReg mstateen1) 63 32))
+                          | 0x31E => (pure (Sail.BitVec.extractLsb (← readReg mstateen2) 63 32))
+                          | 0x31F => (pure (Sail.BitVec.extractLsb (← readReg mstateen3) 63 32))
+                          | 0x60C =>
+                            (pure (Sail.BitVec.extractLsb
+                                ((← readReg hstateen0) &&& (← (get_hstateen_mask 0)))
+                                (xlen -i 1) 0))
+                          | 0x60D =>
+                            (pure (Sail.BitVec.extractLsb
+                                ((← readReg hstateen1) &&& (← (get_hstateen_mask 1)))
+                                (xlen -i 1) 0))
+                          | 0x60E =>
+                            (pure (Sail.BitVec.extractLsb
+                                ((← readReg hstateen2) &&& (← (get_hstateen_mask 2)))
+                                (xlen -i 1) 0))
+                          | 0x60F =>
+                            (pure (Sail.BitVec.extractLsb
+                                ((← readReg hstateen3) &&& (← (get_hstateen_mask 3)))
+                                (xlen -i 1) 0))
+                          | 0x61C =>
+                            (pure (Sail.BitVec.extractLsb
+                                ((← readReg hstateen0) &&& (← (get_hstateen_mask 0))) 63 32))
+                          | 0x61D =>
+                            (pure (Sail.BitVec.extractLsb
+                                ((← readReg hstateen1) &&& (← (get_hstateen_mask 1))) 63 32))
+                          | 0x61E =>
+                            (pure (Sail.BitVec.extractLsb
+                                ((← readReg hstateen2) &&& (← (get_hstateen_mask 2))) 63 32))
+                          | 0x61F =>
+                            (pure (Sail.BitVec.extractLsb
+                                ((← readReg hstateen3) &&& (← (get_hstateen_mask 3))) 63 32))
+                          | 0x10C =>
+                            (do
+                              let mask ← do (get_sstateen_mask 0)
+                              (pure (zero_extend (m := 32)
+                                  ((← readReg sstateen0) &&& (Sail.BitVec.extractLsb mask 31 0)))))
+                          | 0x10D =>
+                            (do
+                              let mask ← do (get_sstateen_mask 1)
+                              (pure (zero_extend (m := 32)
+                                  ((← readReg sstateen1) &&& (Sail.BitVec.extractLsb mask 31 0)))))
+                          | 0x10E =>
+                            (do
+                              let mask ← do (get_sstateen_mask 2)
+                              (pure (zero_extend (m := 32)
+                                  ((← readReg sstateen2) &&& (Sail.BitVec.extractLsb mask 31 0)))))
+                          | 0x10F =>
+                            (do
+                              let mask ← do (get_sstateen_mask 3)
+                              (pure (zero_extend (m := 32)
+                                  ((← readReg sstateen3) &&& (Sail.BitVec.extractLsb mask 31 0)))))
                           | 0x180 => readReg satp
                           | 0x015 => (read_seed_csr ())
-                          | v__3772 =>
+                          | v__3790 =>
                             (do
-                              if ((((Sail.BitVec.extractLsb v__3772 11 5) == (0b0011001#7 : (BitVec 7))) && (let index : (BitVec 5) :=
-                                     (Sail.BitVec.extractLsb v__3772 4 0)
+                              if ((((Sail.BitVec.extractLsb v__3790 11 5) == (0b0011001#7 : (BitVec 7))) && (let index : (BitVec 5) :=
+                                     (Sail.BitVec.extractLsb v__3790 4 0)
                                    ((BitVec.toNatInt index) ≥b 3) : Bool)) : Bool)
                               then
                                 (do
-                                  let index : (BitVec 5) := (Sail.BitVec.extractLsb v__3772 4 0)
+                                  let index : (BitVec 5) := (Sail.BitVec.extractLsb v__3790 4 0)
                                   (read_mhpmevent (← (hpmidx_from_bits index))))
                               else
                                 (do
-                                  if ((((Sail.BitVec.extractLsb v__3772 11 5) == (0b1011000#7 : (BitVec 7))) && (let index : (BitVec 5) :=
-                                         (Sail.BitVec.extractLsb v__3772 4 0)
+                                  if ((((Sail.BitVec.extractLsb v__3790 11 5) == (0b1011000#7 : (BitVec 7))) && (let index : (BitVec 5) :=
+                                         (Sail.BitVec.extractLsb v__3790 4 0)
                                        ((BitVec.toNatInt index) ≥b 3) : Bool)) : Bool)
                                   then
                                     (do
-                                      let index : (BitVec 5) := (Sail.BitVec.extractLsb v__3772 4 0)
+                                      let index : (BitVec 5) := (Sail.BitVec.extractLsb v__3790 4 0)
                                       (read_mhpmcounter (← (hpmidx_from_bits index))))
                                   else
                                     (do
-                                      if ((((Sail.BitVec.extractLsb v__3772 11 5) == (0b1011100#7 : (BitVec 7))) && (let index : (BitVec 5) :=
-                                             (Sail.BitVec.extractLsb v__3772 4 0)
+                                      if ((((Sail.BitVec.extractLsb v__3790 11 5) == (0b1011100#7 : (BitVec 7))) && (let index : (BitVec 5) :=
+                                             (Sail.BitVec.extractLsb v__3790 4 0)
                                            ((xlen == 32) && (((BitVec.toNatInt index) ≥b 3) : Bool)))) : Bool)
                                       then
                                         (do
                                           let index : (BitVec 5) :=
-                                            (Sail.BitVec.extractLsb v__3772 4 0)
+                                            (Sail.BitVec.extractLsb v__3790 4 0)
                                           (read_mhpmcounterh (← (hpmidx_from_bits index))))
                                       else
                                         (do
-                                          if ((((Sail.BitVec.extractLsb v__3772 11 5) == (0b1100000#7 : (BitVec 7))) && (let index : (BitVec 5) :=
-                                                 (Sail.BitVec.extractLsb v__3772 4 0)
+                                          if ((((Sail.BitVec.extractLsb v__3790 11 5) == (0b1100000#7 : (BitVec 7))) && (let index : (BitVec 5) :=
+                                                 (Sail.BitVec.extractLsb v__3790 4 0)
                                                ((BitVec.toNatInt index) ≥b 3) : Bool)) : Bool)
                                           then
                                             (do
                                               let index : (BitVec 5) :=
-                                                (Sail.BitVec.extractLsb v__3772 4 0)
+                                                (Sail.BitVec.extractLsb v__3790 4 0)
                                               (read_mhpmcounter (← (hpmidx_from_bits index))))
                                           else
                                             (do
-                                              if ((((Sail.BitVec.extractLsb v__3772 11 5) == (0b1100100#7 : (BitVec 7))) && (let index : (BitVec 5) :=
-                                                     (Sail.BitVec.extractLsb v__3772 4 0)
+                                              if ((((Sail.BitVec.extractLsb v__3790 11 5) == (0b1100100#7 : (BitVec 7))) && (let index : (BitVec 5) :=
+                                                     (Sail.BitVec.extractLsb v__3790 4 0)
                                                    ((xlen == 32) && (((BitVec.toNatInt index) ≥b 3) : Bool)))) : Bool)
                                               then
                                                 (do
                                                   let index : (BitVec 5) :=
-                                                    (Sail.BitVec.extractLsb v__3772 4 0)
+                                                    (Sail.BitVec.extractLsb v__3790 4 0)
                                                   (read_mhpmcounterh (← (hpmidx_from_bits index))))
                                               else
                                                 (do
-                                                  if ((((Sail.BitVec.extractLsb v__3772 11 5) == (0b0111001#7 : (BitVec 7))) && (let index : (BitVec 5) :=
-                                                         (Sail.BitVec.extractLsb v__3772 4 0)
+                                                  if ((((Sail.BitVec.extractLsb v__3790 11 5) == (0b0111001#7 : (BitVec 7))) && (let index : (BitVec 5) :=
+                                                         (Sail.BitVec.extractLsb v__3790 4 0)
                                                        ((xlen == 32) && (((BitVec.toNatInt index) ≥b 3) : Bool)))) : Bool)
                                                   then
                                                     (do
                                                       let index : (BitVec 5) :=
-                                                        (Sail.BitVec.extractLsb v__3772 4 0)
+                                                        (Sail.BitVec.extractLsb v__3790 4 0)
                                                       (read_mhpmeventh
                                                         (← (hpmidx_from_bits index))))
                                                   else
                                                     (do
-                                                      match v__3772 with
+                                                      match v__3790 with
                                                       | 0xDA0 =>
                                                         (pure (zero_extend (m := 32)
                                                             (← (get_scountovf
@@ -505,11 +577,38 @@ def read_CSR (merge_var : (BitVec 12)) : SailM (BitVec 32) := do
                                                       | 0xB82 =>
                                                         (pure (Sail.BitVec.extractLsb
                                                             (← readReg minstret) 63 32))
-                                                      | v__3772 =>
+                                                      | 0x181 => readReg srmcfg
+                                                      | v__3790 =>
                                                         (internal_error "postlude/csr_end.sail" 17
                                                           (HAppend.hAppend
                                                             "Read from CSR that does not exist: "
-                                                            (BitVec.toFormatted v__3772))))))))))))))))
+                                                            (BitVec.toFormatted v__3790))))))))))))))))
+
+def Mk_Srmcfg (v : (BitVec 32)) : (BitVec 32) :=
+  v
+
+def _get_Srmcfg_MCID (v : (BitVec 32)) : (BitVec 12) :=
+  (Sail.BitVec.extractLsb v 11 0)
+
+def _get_Srmcfg_RCID (v : (BitVec 32)) : (BitVec 12) :=
+  (Sail.BitVec.extractLsb v 27 16)
+
+def _update_Srmcfg_MCID (v : (BitVec 32)) (x : (BitVec 12)) : (BitVec 32) :=
+  (Sail.BitVec.updateSubrange v 11 0 x)
+
+def _update_Srmcfg_RCID (v : (BitVec 32)) (x : (BitVec 12)) : (BitVec 32) :=
+  (Sail.BitVec.updateSubrange v 27 16 x)
+
+def mcidlen : Nat := 12
+
+def rcidlen : Nat := 12
+
+def legalize_srmcfg (o : (BitVec 32)) (value : (BitVec 32)) : (BitVec 32) :=
+  let v := (Mk_Srmcfg value)
+  let rcid_mask : (BitVec 12) := (zero_extend (m := 12) (ones (n := rcidlen)))
+  let mcid_mask : (BitVec 12) := (zero_extend (m := 12) (ones (n := mcidlen)))
+  (_update_Srmcfg_MCID (_update_Srmcfg_RCID o ((_get_Srmcfg_RCID v) &&& rcid_mask))
+    ((_get_Srmcfg_MCID v) &&& mcid_mask))
 
 /-- Type quantifiers: index : Nat, 3 ≤ index ∧ index ≤ 31 -/
 def write_mhpmcounter (index : Nat) (value : (BitVec 32)) : SailM Unit := do
@@ -679,7 +778,7 @@ def write_CSR (arg0 : (BitVec 12)) (arg1 : (BitVec 32)) : SailM (Result (BitVec 
       (pure (Ok (Sail.BitVec.extractLsb (← readReg medeleg) 63 32))))
   | (0x303, value) =>
     (do
-      writeReg mideleg (legalize_mideleg (← readReg mideleg) value)
+      writeReg mideleg (← (legalize_mideleg (← readReg mideleg) value))
       (pure (Ok (← readReg mideleg))))
   | (0x342, value) =>
     (do
@@ -737,56 +836,56 @@ def write_CSR (arg0 : (BitVec 12)) (arg1 : (BitVec 32)) : SailM (Result (BitVec 
   | (0x141, value) => (pure (Ok (← (set_xepc Supervisor value))))
   | (0x305, value) => (pure (Ok (← (set_mtvec value))))
   | (0x341, value) => (pure (Ok (← (set_xepc Machine value))))
-  | (v__3794, value) =>
+  | (v__3812, value) =>
     (do
-      if ((((Sail.BitVec.extractLsb v__3794 11 4) == (0x3A#8 : (BitVec 8))) && (let idx : (BitVec 4) :=
-             (Sail.BitVec.extractLsb v__3794 3 0)
+      if ((((Sail.BitVec.extractLsb v__3812 11 4) == (0x3A#8 : (BitVec 8))) && (let idx : (BitVec 4) :=
+             (Sail.BitVec.extractLsb v__3812 3 0)
            (((BitVec.access idx 0) == 0#1) || (xlen == 32)))) : Bool)
       then
         (do
-          let idx : (BitVec 4) := (Sail.BitVec.extractLsb v__3794 3 0)
+          let idx : (BitVec 4) := (Sail.BitVec.extractLsb v__3812 3 0)
           let idx := (BitVec.toNatInt idx)
           (pmpWriteCfgReg idx value)
           (pure (Ok (← (pmpReadCfgReg idx)))))
       else
         (do
-          if (((Sail.BitVec.extractLsb v__3794 11 4) == (0x3B#8 : (BitVec 8))) : Bool)
+          if (((Sail.BitVec.extractLsb v__3812 11 4) == (0x3B#8 : (BitVec 8))) : Bool)
           then
             (do
-              let idx : (BitVec 4) := (Sail.BitVec.extractLsb v__3794 3 0)
+              let idx : (BitVec 4) := (Sail.BitVec.extractLsb v__3812 3 0)
               let idx := (BitVec.toNatInt (0b00#2 ++ idx))
               (pmpWriteAddrReg idx value)
               (pure (Ok (← (pmpReadAddrReg idx)))))
           else
             (do
-              if (((Sail.BitVec.extractLsb v__3794 11 4) == (0x3C#8 : (BitVec 8))) : Bool)
+              if (((Sail.BitVec.extractLsb v__3812 11 4) == (0x3C#8 : (BitVec 8))) : Bool)
               then
                 (do
-                  let idx : (BitVec 4) := (Sail.BitVec.extractLsb v__3794 3 0)
+                  let idx : (BitVec 4) := (Sail.BitVec.extractLsb v__3812 3 0)
                   let idx := (BitVec.toNatInt (0b01#2 ++ idx))
                   (pmpWriteAddrReg idx value)
                   (pure (Ok (← (pmpReadAddrReg idx)))))
               else
                 (do
-                  if (((Sail.BitVec.extractLsb v__3794 11 4) == (0x3D#8 : (BitVec 8))) : Bool)
+                  if (((Sail.BitVec.extractLsb v__3812 11 4) == (0x3D#8 : (BitVec 8))) : Bool)
                   then
                     (do
-                      let idx : (BitVec 4) := (Sail.BitVec.extractLsb v__3794 3 0)
+                      let idx : (BitVec 4) := (Sail.BitVec.extractLsb v__3812 3 0)
                       let idx := (BitVec.toNatInt (0b10#2 ++ idx))
                       (pmpWriteAddrReg idx value)
                       (pure (Ok (← (pmpReadAddrReg idx)))))
                   else
                     (do
-                      if (((Sail.BitVec.extractLsb v__3794 11 4) == (0x3E#8 : (BitVec 8))) : Bool)
+                      if (((Sail.BitVec.extractLsb v__3812 11 4) == (0x3E#8 : (BitVec 8))) : Bool)
                       then
                         (do
-                          let idx : (BitVec 4) := (Sail.BitVec.extractLsb v__3794 3 0)
+                          let idx : (BitVec 4) := (Sail.BitVec.extractLsb v__3812 3 0)
                           let idx := (BitVec.toNatInt (0b11#2 ++ idx))
                           (pmpWriteAddrReg idx value)
                           (pure (Ok (← (pmpReadAddrReg idx)))))
                       else
                         (do
-                          match (v__3794, value) with
+                          match (v__3812, value) with
                           | (0x001, value) =>
                             (do
                               (write_fcsr (_get_Fcsr_FRM (← readReg fcsr))
@@ -866,61 +965,230 @@ def write_CSR (arg0 : (BitVec 12)) (arg1 : (BitVec 32)) : SailM (Result (BitVec 
                                   (← readReg minstretcfg)
                                   (value ++ (Sail.BitVec.extractLsb (← readReg minstretcfg) 31 0))))
                               (pure (Ok (Sail.BitVec.extractLsb (← readReg minstretcfg) 63 32))))
+                          | (0x30C, value) =>
+                            (do
+                              if ((xlen == 32) : Bool)
+                              then
+                                (do
+                                  writeReg mstateen0 (← (legalize_mstateen0
+                                      (← readReg mstateen0)
+                                      ((Sail.BitVec.extractLsb (← readReg mstateen0) 63 32) ++ value)))
+                                  (pure (Ok (Sail.BitVec.extractLsb (← readReg mstateen0) 31 0))))
+                              else
+                                (do
+                                  writeReg mstateen0 (← (legalize_mstateen0
+                                      (← readReg mstateen0) value))
+                                  (pure (Ok (← readReg mstateen0)))))
+                          | (0x30D, value) =>
+                            (do
+                              if ((xlen == 32) : Bool)
+                              then
+                                (do
+                                  writeReg mstateen1 (legalize_mstateen1 (← readReg mstateen1)
+                                    ((Sail.BitVec.extractLsb (← readReg mstateen1) 63 32) ++ value))
+                                  (pure (Ok (Sail.BitVec.extractLsb (← readReg mstateen1) 31 0))))
+                              else
+                                (do
+                                  writeReg mstateen1 (legalize_mstateen1 (← readReg mstateen1)
+                                    value)
+                                  (pure (Ok (← readReg mstateen1)))))
+                          | (0x30E, value) =>
+                            (do
+                              if ((xlen == 32) : Bool)
+                              then
+                                (do
+                                  writeReg mstateen2 (legalize_mstateen2 (← readReg mstateen2)
+                                    ((Sail.BitVec.extractLsb (← readReg mstateen2) 63 32) ++ value))
+                                  (pure (Ok (Sail.BitVec.extractLsb (← readReg mstateen2) 31 0))))
+                              else
+                                (do
+                                  writeReg mstateen2 (legalize_mstateen2 (← readReg mstateen2)
+                                    value)
+                                  (pure (Ok (← readReg mstateen2)))))
+                          | (0x30F, value) =>
+                            (do
+                              if ((xlen == 32) : Bool)
+                              then
+                                (do
+                                  writeReg mstateen3 (legalize_mstateen3 (← readReg mstateen3)
+                                    ((Sail.BitVec.extractLsb (← readReg mstateen3) 63 32) ++ value))
+                                  (pure (Ok (Sail.BitVec.extractLsb (← readReg mstateen3) 31 0))))
+                              else
+                                (do
+                                  writeReg mstateen3 (legalize_mstateen3 (← readReg mstateen3)
+                                    value)
+                                  (pure (Ok (← readReg mstateen3)))))
+                          | (0x31C, value) =>
+                            (do
+                              writeReg mstateen0 (← (legalize_mstateen0 (← readReg mstateen0)
+                                  (value ++ (Sail.BitVec.extractLsb (← readReg mstateen0) 31 0))))
+                              (pure (Ok (Sail.BitVec.extractLsb (← readReg mstateen0) 63 32))))
+                          | (0x31D, value) =>
+                            (do
+                              writeReg mstateen1 (legalize_mstateen1 (← readReg mstateen1)
+                                (value ++ (Sail.BitVec.extractLsb (← readReg mstateen1) 31 0)))
+                              (pure (Ok (Sail.BitVec.extractLsb (← readReg mstateen1) 63 32))))
+                          | (0x31E, value) =>
+                            (do
+                              writeReg mstateen2 (legalize_mstateen2 (← readReg mstateen2)
+                                (value ++ (Sail.BitVec.extractLsb (← readReg mstateen2) 31 0)))
+                              (pure (Ok (Sail.BitVec.extractLsb (← readReg mstateen2) 63 32))))
+                          | (0x31F, value) =>
+                            (do
+                              writeReg mstateen3 (legalize_mstateen3 (← readReg mstateen3)
+                                (value ++ (Sail.BitVec.extractLsb (← readReg mstateen3) 31 0)))
+                              (pure (Ok (Sail.BitVec.extractLsb (← readReg mstateen3) 63 32))))
+                          | (0x60C, value) =>
+                            (do
+                              if ((xlen == 32) : Bool)
+                              then
+                                (do
+                                  writeReg hstateen0 (← (legalize_hstateen0
+                                      (← readReg hstateen0)
+                                      ((Sail.BitVec.extractLsb (← readReg hstateen0) 63 32) ++ value)))
+                                  (pure (Ok (Sail.BitVec.extractLsb (← readReg hstateen0) 31 0))))
+                              else
+                                (do
+                                  writeReg hstateen0 (← (legalize_hstateen0
+                                      (← readReg hstateen0) value))
+                                  (pure (Ok (← readReg hstateen0)))))
+                          | (0x60D, value) =>
+                            (do
+                              if ((xlen == 32) : Bool)
+                              then
+                                (do
+                                  writeReg hstateen1 (← (legalize_hstateen1
+                                      (← readReg hstateen1)
+                                      ((Sail.BitVec.extractLsb (← readReg hstateen1) 63 32) ++ value)))
+                                  (pure (Ok (Sail.BitVec.extractLsb (← readReg hstateen1) 31 0))))
+                              else
+                                (do
+                                  writeReg hstateen1 (← (legalize_hstateen1
+                                      (← readReg hstateen1) value))
+                                  (pure (Ok (← readReg hstateen1)))))
+                          | (0x60E, value) =>
+                            (do
+                              if ((xlen == 32) : Bool)
+                              then
+                                (do
+                                  writeReg hstateen2 (← (legalize_hstateen2
+                                      (← readReg hstateen2)
+                                      ((Sail.BitVec.extractLsb (← readReg hstateen2) 63 32) ++ value)))
+                                  (pure (Ok (Sail.BitVec.extractLsb (← readReg hstateen2) 31 0))))
+                              else
+                                (do
+                                  writeReg hstateen2 (← (legalize_hstateen2
+                                      (← readReg hstateen2) value))
+                                  (pure (Ok (← readReg hstateen2)))))
+                          | (0x60F, value) =>
+                            (do
+                              if ((xlen == 32) : Bool)
+                              then
+                                (do
+                                  writeReg hstateen3 (← (legalize_hstateen3
+                                      (← readReg hstateen3)
+                                      ((Sail.BitVec.extractLsb (← readReg hstateen3) 63 32) ++ value)))
+                                  (pure (Ok (Sail.BitVec.extractLsb (← readReg hstateen3) 31 0))))
+                              else
+                                (do
+                                  writeReg hstateen3 (← (legalize_hstateen3
+                                      (← readReg hstateen3) value))
+                                  (pure (Ok (← readReg hstateen3)))))
+                          | (0x61C, value) =>
+                            (do
+                              writeReg hstateen0 (← (legalize_hstateen0 (← readReg hstateen0)
+                                  (value ++ (Sail.BitVec.extractLsb (← readReg hstateen0) 31 0))))
+                              (pure (Ok (Sail.BitVec.extractLsb (← readReg hstateen0) 63 32))))
+                          | (0x61D, value) =>
+                            (do
+                              writeReg hstateen1 (← (legalize_hstateen1 (← readReg hstateen1)
+                                  (value ++ (Sail.BitVec.extractLsb (← readReg hstateen1) 31 0))))
+                              (pure (Ok (Sail.BitVec.extractLsb (← readReg hstateen1) 63 32))))
+                          | (0x61E, value) =>
+                            (do
+                              writeReg hstateen2 (← (legalize_hstateen2 (← readReg hstateen2)
+                                  (value ++ (Sail.BitVec.extractLsb (← readReg hstateen2) 31 0))))
+                              (pure (Ok (Sail.BitVec.extractLsb (← readReg hstateen2) 63 32))))
+                          | (0x61F, value) =>
+                            (do
+                              writeReg hstateen3 (← (legalize_hstateen3 (← readReg hstateen3)
+                                  (value ++ (Sail.BitVec.extractLsb (← readReg hstateen3) 31 0))))
+                              (pure (Ok (Sail.BitVec.extractLsb (← readReg hstateen3) 63 32))))
+                          | (0x10C, value) =>
+                            (do
+                              writeReg sstateen0 (← (legalize_sstateen0 (← readReg sstateen0)
+                                  (Sail.BitVec.extractLsb value 31 0)))
+                              (pure (Ok (zero_extend (m := 32) (← readReg sstateen0)))))
+                          | (0x10D, value) =>
+                            (do
+                              writeReg sstateen1 (legalize_sstateen1 (← readReg sstateen1)
+                                (Sail.BitVec.extractLsb value 31 0))
+                              (pure (Ok (zero_extend (m := 32) (← readReg sstateen1)))))
+                          | (0x10E, value) =>
+                            (do
+                              writeReg sstateen2 (legalize_sstateen2 (← readReg sstateen2)
+                                (Sail.BitVec.extractLsb value 31 0))
+                              (pure (Ok (zero_extend (m := 32) (← readReg sstateen2)))))
+                          | (0x10F, value) =>
+                            (do
+                              writeReg sstateen3 (legalize_sstateen3 (← readReg sstateen3)
+                                (Sail.BitVec.extractLsb value 31 0))
+                              (pure (Ok (zero_extend (m := 32) (← readReg sstateen3)))))
                           | (0x180, value) =>
                             (do
                               writeReg satp (← (legalize_satp (← (architecture Supervisor))
                                   (← readReg satp) value))
                               (pure (Ok (← readReg satp))))
                           | (0x015, value) => (pure (Ok (write_seed_csr ())))
-                          | (v__3794, value) =>
+                          | (v__3812, value) =>
                             (do
-                              if ((((Sail.BitVec.extractLsb v__3794 11 5) == (0b0011001#7 : (BitVec 7))) && (let index : (BitVec 5) :=
-                                     (Sail.BitVec.extractLsb v__3794 4 0)
+                              if ((((Sail.BitVec.extractLsb v__3812 11 5) == (0b0011001#7 : (BitVec 7))) && (let index : (BitVec 5) :=
+                                     (Sail.BitVec.extractLsb v__3812 4 0)
                                    ((BitVec.toNatInt index) ≥b 3) : Bool)) : Bool)
                               then
                                 (do
-                                  let index : (BitVec 5) := (Sail.BitVec.extractLsb v__3794 4 0)
+                                  let index : (BitVec 5) := (Sail.BitVec.extractLsb v__3812 4 0)
                                   let index ← do (hpmidx_from_bits index)
                                   (write_mhpmevent index value)
                                   (pure (Ok (← (read_mhpmevent index)))))
                               else
                                 (do
-                                  if ((((Sail.BitVec.extractLsb v__3794 11 5) == (0b1011000#7 : (BitVec 7))) && (let index : (BitVec 5) :=
-                                         (Sail.BitVec.extractLsb v__3794 4 0)
+                                  if ((((Sail.BitVec.extractLsb v__3812 11 5) == (0b1011000#7 : (BitVec 7))) && (let index : (BitVec 5) :=
+                                         (Sail.BitVec.extractLsb v__3812 4 0)
                                        ((BitVec.toNatInt index) ≥b 3) : Bool)) : Bool)
                                   then
                                     (do
-                                      let index : (BitVec 5) := (Sail.BitVec.extractLsb v__3794 4 0)
+                                      let index : (BitVec 5) := (Sail.BitVec.extractLsb v__3812 4 0)
                                       let index ← do (hpmidx_from_bits index)
                                       (write_mhpmcounter index value)
                                       (pure (Ok (← (read_mhpmcounter index)))))
                                   else
                                     (do
-                                      if ((((Sail.BitVec.extractLsb v__3794 11 5) == (0b1011100#7 : (BitVec 7))) && (let index : (BitVec 5) :=
-                                             (Sail.BitVec.extractLsb v__3794 4 0)
+                                      if ((((Sail.BitVec.extractLsb v__3812 11 5) == (0b1011100#7 : (BitVec 7))) && (let index : (BitVec 5) :=
+                                             (Sail.BitVec.extractLsb v__3812 4 0)
                                            ((xlen == 32) && (((BitVec.toNatInt index) ≥b 3) : Bool)))) : Bool)
                                       then
                                         (do
                                           let index : (BitVec 5) :=
-                                            (Sail.BitVec.extractLsb v__3794 4 0)
+                                            (Sail.BitVec.extractLsb v__3812 4 0)
                                           let index ← do (hpmidx_from_bits index)
                                           (write_mhpmcounterh index value)
                                           (pure (Ok (← (read_mhpmcounterh index)))))
                                       else
                                         (do
-                                          if ((((Sail.BitVec.extractLsb v__3794 11 5) == (0b0111001#7 : (BitVec 7))) && (let index : (BitVec 5) :=
-                                                 (Sail.BitVec.extractLsb v__3794 4 0)
+                                          if ((((Sail.BitVec.extractLsb v__3812 11 5) == (0b0111001#7 : (BitVec 7))) && (let index : (BitVec 5) :=
+                                                 (Sail.BitVec.extractLsb v__3812 4 0)
                                                ((xlen == 32) && (((BitVec.toNatInt index) ≥b 3) : Bool)))) : Bool)
                                           then
                                             (do
                                               let index : (BitVec 5) :=
-                                                (Sail.BitVec.extractLsb v__3794 4 0)
+                                                (Sail.BitVec.extractLsb v__3812 4 0)
                                               let index ← do (hpmidx_from_bits index)
                                               (write_mhpmeventh index value)
                                               (pure (Ok (← (read_mhpmeventh index)))))
                                           else
                                             (do
-                                              match (v__3794, value) with
+                                              match (v__3812, value) with
                                               | (0x14D, value) =>
                                                 (do
                                                   writeReg stimecmp (Sail.BitVec.updateSubrange
@@ -957,11 +1225,16 @@ def write_CSR (arg0 : (BitVec 12)) (arg1 : (BitVec 32)) : SailM (Result (BitVec 
                                                     (← readReg minstret) 63 32 value)
                                                   writeReg minstret_increment false
                                                   (pure (Ok value)))
-                                              | (v__3794, _) =>
+                                              | (0x181, value) =>
+                                                (do
+                                                  writeReg srmcfg (legalize_srmcfg
+                                                    (← readReg srmcfg) value)
+                                                  (pure (Ok (← readReg srmcfg))))
+                                              | (v__3812, _) =>
                                                 (internal_error "postlude/csr_end.sail" 23
                                                   (HAppend.hAppend
                                                     "Write to CSR that does not exist: "
-                                                    (BitVec.toFormatted v__3794))))))))))))))
+                                                    (BitVec.toFormatted v__3812))))))))))))))
 
 def doCSR (csr : (BitVec 12)) (rs1_val : (BitVec 32)) (rd : regidx) (op : csrop) (access_type : CSRAccessType) : SailM ExecutionResult := do
   if ((not (← (check_CSR csr (← readReg cur_privilege) access_type))) : Bool)

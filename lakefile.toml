@@ -9,3 +9,7 @@ leanOptions.weak.linter.style.nameCheck = false
 [[lean_lib]]
 name = "LeanRV64D"
 leanOptions.weak.linter.style.nameCheck = false
+
+[[require]]
+name = "Sail"
+git = "https://github.com/NethermindEth/lean-sail"

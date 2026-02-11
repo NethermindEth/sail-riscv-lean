@@ -1,5 +1,7 @@
 import LeanRV64D.Flow
 import LeanRV64D.Prelude
+import LeanRV64D.Errors
+import LeanRV64D.PlatformConfig
 import LeanRV64D.Types
 import LeanRV64D.FdextRegs
 
@@ -21,6 +23,8 @@ open zvk_vaesem_funct6
 open zvk_vaesef_funct6
 open zvk_vaesdm_funct6
 open zvk_vaesdf_funct6
+open zvabd_vwabda_func6
+open zvabd_vabd_func6
 open zicondop
 open xRET_type
 open wxfunct6
@@ -60,6 +64,7 @@ open vfnunary0
 open vextfunct6
 open vector_support
 open uop
+open stateen_bit
 open sopw
 open sop
 open seed_opst
@@ -90,6 +95,7 @@ open mvvmafunct6
 open mvvfunct6
 open mmfunct6
 open misaligned_fault
+open mem_payload
 open maskfunct3
 open landing_pad_expectation
 open iop
@@ -148,6 +154,7 @@ open cfregidx
 open cbop_zicbop
 open cbop_zicbom
 open cbie
+open cacheop
 open bropw_zbb
 open brop_zbs
 open brop_zbkb
@@ -155,9 +162,11 @@ open brop_zbb
 open breakpoint_cause
 open bop
 open biop_zbs
+open biop
 open barrier_kind
 open amoop
 open agtype
+open XenvcfgCbieReservedBehavior
 open WaitReason
 open VectorHalf
 open TrapVectorMode
@@ -169,7 +178,9 @@ open SWCheckCodes
 open SATPMode
 open Reservability
 open Register
+open RV32ZdinxOddRegisterReservedBehavior
 open Privilege
+open PmpWriteOnlyReservedBehavior
 open PmpAddrMatchType
 open PTW_Error
 open PTE_Check
@@ -178,6 +189,7 @@ open InterruptType
 open ISA_Format
 open HartState
 open FetchResult
+open FcsrRmReservedBehavior
 open Ext_DataAddr_Check
 open ExtStatus
 open ExecutionResult
@@ -185,6 +197,7 @@ open ExceptionType
 open CSRAccessType
 open AtomicSupport
 open Architecture
+open AmocasOddRegisterReservedBehavior
 
 def encdec_rounding_mode_backwards (arg_ : (BitVec 3)) : SailM rounding_mode := do
   match arg_ with
@@ -260,7 +273,15 @@ def select_instr_or_fcsr_rm (instr_rm : rounding_mode) : SailM (Option rounding_
       let fcsr_rm ← do (pure (_get_Fcsr_FRM (← readReg fcsr)))
       if (((valid_rounding_mode fcsr_rm) && (fcsr_rm != (encdec_rounding_mode_forwards RM_DYN))) : Bool)
       then (pure (some (← (encdec_rounding_mode_backwards fcsr_rm))))
-      else (pure none))
+      else
+        (do
+          match fcsr_rm_reserved_behavior with
+          | Fcsr_RM_Fatal =>
+            (reserved_behavior
+              (HAppend.hAppend
+                "Dynamic floating-point rounding mode reserved behavior: fcsr.FRM contains reserved value "
+                (BitVec.toFormatted fcsr_rm)))
+          | Fcsr_RM_Illegal => (pure none)))
   else (pure (some instr_rm))
 
 def nxFlag (_ : Unit) : (BitVec 5) :=
@@ -349,7 +370,7 @@ def feq_quiet_S (v1 : (BitVec 32)) (v2 : (BitVec 32)) : (Bool × (BitVec 5)) :=
     else (zeros (n := 5))
   (result, fflags)
 
-/-- Type quantifiers: k_ex663340_ : Bool -/
+/-- Type quantifiers: k_ex793453_ : Bool -/
 def flt_S (v1 : (BitVec 32)) (v2 : (BitVec 32)) (is_quiet : Bool) : (Bool × (BitVec 5)) :=
   let (s1, e1, m1) := (fsplit_S v1)
   let (s2, e2, m2) := (fsplit_S v2)
@@ -381,7 +402,7 @@ def flt_S (v1 : (BitVec 32)) (v2 : (BitVec 32)) (is_quiet : Bool) : (Bool × (Bi
       else (zeros (n := 5)))
   (result, fflags)
 
-/-- Type quantifiers: k_ex663426_ : Bool -/
+/-- Type quantifiers: k_ex793539_ : Bool -/
 def fle_S (v1 : (BitVec 32)) (v2 : (BitVec 32)) (is_quiet : Bool) : (Bool × (BitVec 5)) :=
   let (s1, e1, m1) := (fsplit_S v1)
   let (s2, e2, m2) := (fsplit_S v2)
