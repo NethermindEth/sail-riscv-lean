@@ -202,9 +202,9 @@ def plat_enable_dirty_update : Bool := false
 
 def plat_enable_misaligned_access : Bool := true
 
-def plat_clint_base : physaddrbits := unwrapValue ((to_bits_checked (l := 64) (33554432 : Int)))
+def plat_clint_base : physaddrbits := unwrapValue ((to_bits_checked (l := 64) (0 : Int)))
 
-def plat_clint_size : physaddrbits := unwrapValue ((to_bits_checked (l := 64) (786432 : Int)))
+def plat_clint_size : physaddrbits := unwrapValue ((to_bits_checked (l := 64) (0 : Int)))
 
 def plat_insns_per_tick : nat1 := 2
 
@@ -323,4 +323,3 @@ def pmp_write_only_reserved_behavior : PmpWriteOnlyReservedBehavior := PMP_Clear
 def xenvcfg_cbie_reserved_behavior : XenvcfgCbieReservedBehavior := Xenvcfg_ClearPermissions
 
 def rv32zdinx_odd_register_reserved_behavior : RV32ZdinxOddRegisterReservedBehavior := Zdinx_Illegal
-
